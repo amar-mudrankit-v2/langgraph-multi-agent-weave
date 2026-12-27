@@ -33,7 +33,6 @@ from prompts import PERSONALIZATION_SYSTEM_PROMPT
 
 from config import config
 from dynamodb_session_saver import DynamoDBSaver
-from sqlite_session_saver import create_sqlite_checkpointer, use_sqlite_storage
 
 logger = logging.getLogger(__name__)
 
@@ -130,11 +129,6 @@ class PersonalizationAgent:
             if not config.enable_session_persistence:
                 logger.info("Session persistence disabled")
                 return None
-
-            if use_sqlite_storage():
-                checkpointer = create_sqlite_checkpointer("personalization-checkpoints.db")
-                logger.info("Using SQLite session storage (personalization-checkpoints.db)")
-                return checkpointer
 
             # Initialize the checkpointer
             checkpointer = DynamoDBSaver(

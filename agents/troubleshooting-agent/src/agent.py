@@ -29,7 +29,6 @@ from models import (
 )
 from prompts import TROUBLESHOOTING_SYSTEM_PROMPT
 from dynamodb_session_saver import DynamoDBSaver
-from sqlite_session_saver import create_sqlite_checkpointer, use_sqlite_storage
 
 from config import config
 
@@ -124,11 +123,6 @@ class TroubleshootingAgent:
             if not config.enable_session_persistence:
                 logger.info("Session persistence disabled")
                 return None
-
-            if use_sqlite_storage():
-                checkpointer = create_sqlite_checkpointer("troubleshooting-checkpoints.db")
-                logger.info("Using SQLite session storage (troubleshooting-checkpoints.db)")
-                return checkpointer
 
             # Initialize the checkpointer
             checkpointer = DynamoDBSaver(

@@ -19,8 +19,6 @@ from langgraph.prebuilt import ToolNode, tools_condition
 from config import config
 from db_init import DatabaseInitializationError, DatabaseInitializer
 from dynamodb_session_saver import DynamoDBSaver
-from sqlite_session_saver import create_sqlite_checkpointer, use_sqlite_storage
-from sqlite_tools import SQLiteDatabaseInitializer, SQLiteQueryExecutor
 from postgresql_tools import PostgreSQLQueryExecutor
 from shared.models import AgentRequest, AgentResponse, AgentType, ToolCall
 from shared.utils import truncate_text
@@ -48,12 +46,8 @@ class SimpleGraphOrderAgent:
     def __init__(self):
         """Initialize the simplified graph-based order management agent."""
         self.llm = self._initialize_llm()
-        if use_sqlite_storage():
-            self.sql_executor = SQLiteQueryExecutor(config)
-            self.db_initializer = SQLiteDatabaseInitializer()
-        else:
-            self.sql_executor = PostgreSQLQueryExecutor(config)
-            self.db_initializer = DatabaseInitializer(config)
+        self.sql_executor = PostgreSQLQueryExecutor(config)
+        self.db_initializer = DatabaseInitializer(config)
         self.agent_type = AgentType.ORDER_MANAGEMENT
 
         # Initialize session manager
@@ -156,11 +150,6 @@ class SimpleGraphOrderAgent:
             if not config.enable_session_persistence:
                 logger.info("Session persistence disabled")
                 return None
-
-            if use_sqlite_storage():
-                checkpointer = create_sqlite_checkpointer("order-management-checkpoints.db")
-                logger.info("Using SQLite session storage (order-management-checkpoints.db)")
-                return checkpointer
 
             # Initialize the checkpointer
             checkpointer = DynamoDBSaver(

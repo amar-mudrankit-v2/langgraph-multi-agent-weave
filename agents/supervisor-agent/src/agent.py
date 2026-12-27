@@ -19,7 +19,6 @@ from langgraph.types import Command
 import client
 import config as supervisor_config
 from dynamodb_session_saver import DynamoDBSaver
-from sqlite_session_saver import create_sqlite_checkpointer, use_sqlite_storage
 from shared.models import (
     AgentRequest,
     SupervisorRequest,
@@ -147,11 +146,6 @@ class SupervisorAgent:
             if not config.enable_session_persistence:
                 logger.info("Session persistence disabled")
                 return None
-
-            if use_sqlite_storage():
-                checkpointer = create_sqlite_checkpointer("supervisor-checkpoints.db")
-                logger.info("Using SQLite session storage (supervisor-checkpoints.db)")
-                return checkpointer
 
             # Initialize the checkpointer
             checkpointer = DynamoDBSaver(

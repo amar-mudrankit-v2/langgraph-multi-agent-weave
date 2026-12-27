@@ -131,8 +131,6 @@ release.sh
 test_*
 test-*
 *.db
-*.db-wal
-*.db-shm
 .amazonq
 .mcp.json
 test-*
