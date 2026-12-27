@@ -18,7 +18,7 @@ from langgraph.types import Command
 
 import client
 import config as supervisor_config
-from dynamodb_session_saver import DynamoDBSaver
+from postgres_checkpointer import PostgresCheckpointer
 from shared.models import (
     AgentRequest,
     SupervisorRequest,
@@ -140,23 +140,17 @@ class SupervisorAgent:
             logger.error(f"Failed to initialize Bedrock LLM: {e}")
             raise
 
-    def _initialize_session_manager(self) -> DynamoDBSaver | None:
-        """Initialize the DynamoDB session manager."""
+    def _initialize_session_manager(self) -> PostgresCheckpointer | None:
+        """Initialize the PostgreSQL session manager."""
         try:
             if not config.enable_session_persistence:
                 logger.info("Session persistence disabled")
                 return None
 
             # Initialize the checkpointer
-            checkpointer = DynamoDBSaver(
-                table_name=config.dynamodb_table_name,
-                region_name=config.aws_default_region,
-                endpoint_url=config.dynamodb_endpoint_url,
-            )
+            checkpointer = PostgresCheckpointer(schema="supervisor_memory")
 
-            logger.info(
-                f"Successfully initialized DynamoDB session manager with table: {config.dynamodb_table_name}"
-            )
+            logger.info("Initialized PostgreSQL session manager (schema supervisor_memory)")
             return checkpointer
 
         except Exception as e:
@@ -220,7 +214,7 @@ class SupervisorAgent:
 
         # Compile the graph with checkpointer if available
         if self.checkpointer:
-            logger.info("Compiling graph with DynamoDB session persistence")
+            logger.info("Compiling graph with PostgreSQL session persistence")
             return workflow.compile(checkpointer=self.checkpointer)
         else:
             logger.info("Compiling graph without session persistence")
@@ -1187,10 +1181,8 @@ class SupervisorAgent:
                 "session_persistence": {
                     "enabled": config.enable_session_persistence,
                     "healthy": session_healthy,
-                    "table_name": (
-                        config.dynamodb_table_name
-                        if config.enable_session_persistence
-                        else None
+                    "backend": (
+                        "postgresql" if config.enable_session_persistence else None
                     ),
                 },
                 "sub_agents": agent_health,
@@ -1293,10 +1285,9 @@ class SupervisorAgent:
             return False
 
         try:
-            # Note: DynamoDB checkpointer doesn't have a direct clear method
-            # In a production system, you might want to implement this by
-            # querying and deleting all checkpoints for the session
-            logger.warning("Session clearing not implemented for DynamoDB checkpointer")
+            # Not implemented: the checkpoint tables are shared with the
+            # sub-agents, so deleting a thread would also clear their history
+            logger.warning("Session clearing not implemented")
             return False
 
         except Exception as e:

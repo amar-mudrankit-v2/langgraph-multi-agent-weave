@@ -178,13 +178,7 @@ class SupervisorConfig(BaseConfig):
             "PERSONALIZATION_AGENT_URL", "http://personalization-agent:8000"
         )
 
-        # DynamoDB Session Management Configuration
-        self.dynamodb_table_name = os.getenv(
-            "DYNAMODB_SESSION_TABLE", "langgraph-checkpoints"
-        )
-        self.dynamodb_endpoint_url = os.getenv(
-            "DYNAMODB_ENDPOINT_URL"
-        )  # For local development
+        # Session persistence (PostgreSQL, see DATABASE_URL)
         self.enable_session_persistence = (
             os.getenv("ENABLE_SESSION_PERSISTENCE", "true").lower() == "true"
         )

@@ -18,7 +18,7 @@ from langgraph.prebuilt import ToolNode, tools_condition
 
 from config import config
 from db_init import DatabaseInitializationError, DatabaseInitializer
-from dynamodb_session_saver import DynamoDBSaver
+from postgres_checkpointer import PostgresCheckpointer
 from postgresql_tools import PostgreSQLQueryExecutor
 from shared.models import AgentRequest, AgentResponse, AgentType, ToolCall
 from shared.utils import truncate_text
@@ -98,7 +98,7 @@ class SimpleGraphOrderAgent:
             logger.error(f"❌ Database initialization failed during startup: {e}")
             logger.error("   The agent will not be able to access the database")
             logger.error(
-                "   Please check your DATABASE_CLUSTER_ARN and DATABASE_SECRET_ARN configuration"
+                "   Check that PostgreSQL is running and DATABASE_URL is correct"
             )
             raise
         except Exception as e:
@@ -144,23 +144,17 @@ class SimpleGraphOrderAgent:
             logger.error(f"Failed to initialize Bedrock LLM: {e}")
             raise
 
-    def _initialize_session_manager(self) -> DynamoDBSaver | None:
-        """Initialize the DynamoDB session manager."""
+    def _initialize_session_manager(self) -> PostgresCheckpointer | None:
+        """Initialize the PostgreSQL session manager."""
         try:
             if not config.enable_session_persistence:
                 logger.info("Session persistence disabled")
                 return None
 
             # Initialize the checkpointer
-            checkpointer = DynamoDBSaver(
-                table_name=config.dynamodb_table_name,
-                region_name=config.aws_default_region,
-                endpoint_url=config.dynamodb_endpoint_url,
-            )
+            checkpointer = PostgresCheckpointer(schema="order_management_memory")
 
-            logger.info(
-                f"Successfully initialized DynamoDB session manager with table: {config.dynamodb_table_name}"
-            )
+            logger.info("Initialized PostgreSQL session manager (schema order_management_memory)")
             return checkpointer
 
         except Exception as e:
@@ -432,7 +426,7 @@ class SimpleGraphOrderAgent:
 
         # Compile the graph with checkpointer if available
         if self.checkpointer:
-            logger.info("Compiling graph with DynamoDB session persistence")
+            logger.info("Compiling graph with PostgreSQL session persistence")
             return workflow.compile(checkpointer=self.checkpointer)
         else:
             logger.info("Compiling graph without session persistence")

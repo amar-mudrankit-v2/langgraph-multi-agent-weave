@@ -45,8 +45,6 @@ class ProductRecommendationConfig:
 
         # Session Persistence Configuration
         self.enable_session_persistence = os.getenv("ENABLE_SESSION_PERSISTENCE", "true").lower() == "true"
-        self.dynamodb_table_name = os.getenv("DYNAMODB_TABLE_NAME", "langgraph-checkpoints")
-        self.dynamodb_endpoint_url = os.getenv("DYNAMODB_ENDPOINT_URL")  # None for AWS service
 
     def _get_default_claude_37_inference_profile(self) -> str:
         """
