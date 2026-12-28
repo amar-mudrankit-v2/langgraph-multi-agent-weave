@@ -2,7 +2,7 @@
 PostgreSQL schema management for the order management agent.
 
 This module creates the order management tables and loads the sample data.
-It connects with psycopg to the database named by DATABASE_URL.
+It connects with psycopg to the database set by the ORDER_DB_* settings.
 """
 
 import logging
@@ -44,7 +44,7 @@ class PostgreSQLSchemaManager:
         """Open a connection for schema work."""
         try:
             self.conn = await psycopg.AsyncConnection.connect(
-                self.config.database_url, autocommit=True, row_factory=dict_row
+                self.config.get_database_url(), autocommit=True, row_factory=dict_row
             )
         except Exception as e:
             raise PostgreSQLSchemaError(f"Could not connect to PostgreSQL: {e}") from e

@@ -6,6 +6,7 @@ variables and Pydantic settings validation.
 """
 
 import os
+from urllib.parse import quote
 import logging
 from typing import Optional, Dict
 from dotenv import load_dotenv
@@ -207,7 +208,8 @@ class DatabaseConfig(BaseConfig):
         if all(
             [self.db_host, self.db_port, self.db_name, self.db_user, self.db_password]
         ):
-            return f"postgresql://{self.db_user}:{self.db_password}@{self.db_host}:{self.db_port}/{self.db_name}"
+            # Quote user and password so characters such as @ or : survive
+            return f"postgresql://{quote(self.db_user, safe='')}:{quote(self.db_password, safe='')}@{self.db_host}:{self.db_port}/{self.db_name}"
         return None
 
 
@@ -220,10 +222,13 @@ class OrderAgentConfig(DatabaseConfig):
 
         self.service_name = "order-management-agent"
 
-        # Order Management Database - PostgreSQL, connection string in DATABASE_URL
-        self.database_url = os.getenv(
-            "DATABASE_URL", "postgresql://postgres:postgres@localhost:5432/multiagent"
-        )
+        # Order Management Database - PostgreSQL. The same settings also locate
+        # every agent's conversation memory (see postgres_checkpointer.py).
+        self.db_host = os.getenv("ORDER_DB_HOST", "localhost")
+        self.db_port = int(os.getenv("ORDER_DB_PORT", "5432"))
+        self.db_name = os.getenv("ORDER_DB_NAME", "multiagent")
+        self.db_user = os.getenv("ORDER_DB_USER", "postgres")
+        self.db_password = os.getenv("ORDER_DB_PASSWORD", "password")
 
         # Session persistence configuration
         self.enable_session_persistence = os.getenv("ENABLE_SESSION_PERSISTENCE", "true").lower() == "true"

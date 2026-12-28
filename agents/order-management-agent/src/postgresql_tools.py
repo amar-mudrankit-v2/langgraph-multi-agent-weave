@@ -3,8 +3,8 @@ PostgreSQL database tools for the order management agent.
 
 This module provides tools for executing SQL queries against a PostgreSQL
 database to retrieve order status, inventory information, and shipping
-details. It connects with psycopg to the database named by DATABASE_URL
-(a local Postgres in docker-compose, or any reachable Postgres/Aurora).
+details. It connects with psycopg to the database set by the ORDER_DB_*
+settings (a local Postgres in docker-compose, or any reachable Postgres/Aurora).
 """
 
 import logging
@@ -39,7 +39,7 @@ class PostgreSQLQueryExecutor:
     async def initialize_pool(self):
         """Open the connection pool and check that the database answers."""
         self.pool = AsyncConnectionPool(
-            self.config.database_url,
+            self.config.get_database_url(),
             min_size=1,
             max_size=5,
             open=False,

@@ -1,8 +1,9 @@
 """
 LangGraph checkpointer backed by PostgreSQL.
 
-Stores conversation state in the Postgres database named by DATABASE_URL,
-using LangGraph's own AsyncPostgresSaver. Two details matter here:
+Stores conversation state in the system's one Postgres database, located by
+the ORDER_DB_* settings the order agent also uses, with LangGraph's own
+AsyncPostgresSaver. Two details matter here:
 
 - Each agent keeps its checkpoints in its own Postgres schema. The supervisor
   and the sub-agents use the same session id as the thread id, and LangGraph
@@ -16,13 +17,23 @@ import asyncio
 import os
 from contextlib import asynccontextmanager
 from typing import Optional
+from urllib.parse import quote
 
 from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 from psycopg import sql
 from psycopg.rows import dict_row
 from psycopg_pool import AsyncConnectionPool
 
-DEFAULT_DATABASE_URL = "postgresql://postgres:postgres@localhost:5432/multiagent"
+
+def database_url() -> str:
+    """Connection string from the ORDER_DB_* settings (defaults match docker-compose)."""
+    user = quote(os.getenv("ORDER_DB_USER", "postgres"), safe="")
+    password = quote(os.getenv("ORDER_DB_PASSWORD", "password"), safe="")
+    host = os.getenv("ORDER_DB_HOST", "localhost")
+    port = os.getenv("ORDER_DB_PORT", "5432")
+    name = os.getenv("ORDER_DB_NAME", "multiagent")
+    return f"postgresql://{user}:{password}@{host}:{port}/{name}"
+
 
 # Serializes table creation across processes (an arbitrary fixed key)
 _SETUP_LOCK_KEY = 74_012_026
@@ -33,7 +44,7 @@ class PostgresCheckpointer(AsyncPostgresSaver):
 
     def __init__(self, schema: str, conninfo: Optional[str] = None, max_size: int = 5):
         pool = AsyncConnectionPool(
-            conninfo or os.getenv("DATABASE_URL", DEFAULT_DATABASE_URL),
+            conninfo or database_url(),
             max_size=max_size,
             open=False,
             kwargs={

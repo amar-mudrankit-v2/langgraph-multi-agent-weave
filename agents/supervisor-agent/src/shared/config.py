@@ -178,7 +178,7 @@ class SupervisorConfig(BaseConfig):
             "PERSONALIZATION_AGENT_URL", "http://personalization-agent:8000"
         )
 
-        # Session persistence (PostgreSQL, see DATABASE_URL)
+        # Session persistence (PostgreSQL, located by the ORDER_DB_* settings)
         self.enable_session_persistence = (
             os.getenv("ENABLE_SESSION_PERSISTENCE", "true").lower() == "true"
         )

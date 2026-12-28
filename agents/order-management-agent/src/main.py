@@ -49,7 +49,7 @@ async def lifespan(app: FastAPI):
         db_works = await agent.test_database_connection()
         if not db_works:
             logger.error("❌ Database connection test failed")
-            logger.error("   Check that PostgreSQL is running and DATABASE_URL is correct")
+            logger.error("   Check that PostgreSQL is running and the ORDER_DB_* settings are correct")
             raise Exception("Database connection required for order management agent")
         else:
             logger.info("✅ Database connection successful")

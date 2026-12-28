@@ -98,7 +98,7 @@ class SimpleGraphOrderAgent:
             logger.error(f"❌ Database initialization failed during startup: {e}")
             logger.error("   The agent will not be able to access the database")
             logger.error(
-                "   Check that PostgreSQL is running and DATABASE_URL is correct"
+                "   Check that PostgreSQL is running and the ORDER_DB_* settings are correct"
             )
             raise
         except Exception as e:

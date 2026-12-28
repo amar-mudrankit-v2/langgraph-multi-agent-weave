@@ -21,7 +21,7 @@ You need Python 3.11+ and Docker (or any PostgreSQL 14+ you can reach).
    agent's conversation memory (one `*_memory` schema per agent). The order
    agent creates its tables and loads the sample data the first time it
    starts. Without Docker, create a `multiagent` database in your own
-   PostgreSQL and set `DATABASE_URL`.
+   PostgreSQL and set the `ORDER_DB_*` settings below.
 
 2. Install the five agents into one virtual environment:
 
@@ -50,11 +50,18 @@ You need Python 3.11+ and Docker (or any PostgreSQL 14+ you can reach).
      -d '{"customer_message": "Where is order ORD-2024-001?", "session_id": "demo-1", "customer_id": "cust001"}'
    ```
 
-Settings (defaults match `docker-compose.yml`, so none are required):
+Settings (defaults match `docker-compose.yml`, so none are required). The
+`ORDER_DB_*` settings come from the original sample. They locate the one
+PostgreSQL, so they also apply to every agent's conversation memory, not only
+to order data:
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `DATABASE_URL` | `postgresql://postgres:postgres@localhost:5432/multiagent` | PostgreSQL for order data and conversation memory |
+| `ORDER_DB_HOST` | `localhost` | PostgreSQL host |
+| `ORDER_DB_PORT` | `5432` | PostgreSQL port |
+| `ORDER_DB_NAME` | `multiagent` | Database name |
+| `ORDER_DB_USER` | `postgres` | Database user |
+| `ORDER_DB_PASSWORD` | `password` | Database password |
 | `SEED_BASE_DATE` | `2024-06-01` | Order dates in the sample data are fixed days after this date, so answers do not change from day to day |
 
 The model still runs on Amazon Bedrock, so until that is replaced a question
