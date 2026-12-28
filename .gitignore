@@ -128,14 +128,9 @@ release.sh
 
 # Development files (not for public repo)
 .kiro/
-test_*
-test-*
 *.db
-*.db-wal
-*.db-shm
 .amazonq
 .mcp.json
-test-*
 # Lambda function compiled files
 infra/lib/streaming-api/resolver-function/*.js
 infra/lib/streaming-api/resolver-function/*.js.map

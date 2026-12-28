@@ -1,5 +1,87 @@
 # Guidance for Multi-Agent Orchestration using LangGraph on AWS
 
+> **About this fork.** This repository starts from the
+> [AWS guidance sample](https://github.com/aws-solutions-library-samples/guidance-for-multi-agent-orchestration-langgraph-on-aws)
+> (Apache-2.0, full history kept) and changes it to run on a laptop. So far,
+> storage runs on a local PostgreSQL instead of Aurora and DynamoDB; the
+> agents still call Amazon Bedrock for the model. The original AWS
+> instructions follow the section below.
+
+## Running locally
+
+You need Python 3.11+ and Docker (or any PostgreSQL 14+ you can reach).
+
+1. Start PostgreSQL:
+
+   ```bash
+   docker compose up -d postgres
+   ```
+
+   One database, `multiagent`, holds the order data (`public` schema) and each
+   agent's conversation memory (one `*_memory` schema per agent). The order
+   agent creates its tables and loads the sample data the first time it
+   starts. Without Docker, create a `multiagent` database in your own
+   PostgreSQL and set the `ORDER_DB_*` settings below.
+
+2. Install the five agents into one virtual environment:
+
+   ```bash
+   python -m venv .venv
+   source .venv/bin/activate
+   pip install -e agents/order-management-agent -e agents/personalization-agent \
+     -e agents/product-recommendation-agent -e agents/troubleshooting-agent \
+     -e agents/supervisor-agent
+   ```
+
+3. Start each agent in its own terminal, from its `src` folder:
+
+   | Agent | Command | Port |
+   | --- | --- | --- |
+   | Order management | `cd agents/order-management-agent/src && python main.py` | 8001 |
+   | Product recommendation | `cd agents/product-recommendation-agent/src && python main.py` | 8002 |
+   | Troubleshooting | `cd agents/troubleshooting-agent/src && python main.py` | 8003 |
+   | Personalization | `cd agents/personalization-agent/src && python main.py` | 8004 |
+   | Supervisor | `cd agents/supervisor-agent/src && python main.py` | 8000 |
+
+4. Send a question to the supervisor:
+
+   ```bash
+   curl -s -X POST localhost:8000/process -H 'content-type: application/json' \
+     -d '{"customer_message": "Where is order ORD-2024-001?", "session_id": "demo-1", "customer_id": "cust001"}'
+   ```
+
+Run the tests (from the repository root, inside the virtual environment):
+
+```bash
+cd agents/order-management-agent && python -m pytest
+```
+
+Unit tests need nothing running. Integration tests (marked `integration`) use
+the PostgreSQL from step 1: each test creates its own temporary database and
+drops it afterwards, so your `multiagent` data is untouched. Without a
+reachable PostgreSQL they are skipped; run `python -m pytest -m "not integration"`
+to leave them out explicitly. GitHub Actions runs both on every pull request
+(`.github/workflows/tests.yml`).
+
+Settings (defaults match `docker-compose.yml`, so none are required). The
+`ORDER_DB_*` settings come from the original sample. They locate the one
+PostgreSQL, so they also apply to every agent's conversation memory, not only
+to order data:
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `ORDER_DB_HOST` | `localhost` | PostgreSQL host |
+| `ORDER_DB_PORT` | `5432` | PostgreSQL port |
+| `ORDER_DB_NAME` | `multiagent` | Database name |
+| `ORDER_DB_USER` | `postgres` | Database user |
+| `ORDER_DB_PASSWORD` | `password` | Database password |
+| `SEED_BASE_DATE` | `2024-06-01` | Order dates in the sample data are fixed days after this date, so answers do not change from day to day |
+
+The model still runs on Amazon Bedrock, so until that is replaced a question
+returns a "technical difficulties" answer without AWS credentials. The
+personalization and product recommendation agents keep their own SQLite
+files, as in the original sample.
+
 ## Table of Contents
 
 1. [Overview](#overview)

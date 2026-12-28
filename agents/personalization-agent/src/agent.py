@@ -32,8 +32,7 @@ from models import (
 from prompts import PERSONALIZATION_SYSTEM_PROMPT
 
 from config import config
-from dynamodb_session_saver import DynamoDBSaver
-from sqlite_session_saver import create_sqlite_checkpointer, use_sqlite_storage
+from postgres_checkpointer import PostgresCheckpointer
 
 logger = logging.getLogger(__name__)
 
@@ -124,28 +123,17 @@ class PersonalizationAgent:
             logger.error(f"Failed to initialize Bedrock LLM: {e}")
             raise
 
-    def _initialize_session_manager(self) -> DynamoDBSaver | None:
-        """Initialize the DynamoDB session manager."""
+    def _initialize_session_manager(self) -> PostgresCheckpointer | None:
+        """Initialize the PostgreSQL session manager."""
         try:
             if not config.enable_session_persistence:
                 logger.info("Session persistence disabled")
                 return None
 
-            if use_sqlite_storage():
-                checkpointer = create_sqlite_checkpointer("personalization-checkpoints.db")
-                logger.info("Using SQLite session storage (personalization-checkpoints.db)")
-                return checkpointer
-
             # Initialize the checkpointer
-            checkpointer = DynamoDBSaver(
-                table_name=config.dynamodb_table_name,
-                region_name=config.aws_default_region,
-                endpoint_url=config.dynamodb_endpoint_url,
-            )
+            checkpointer = PostgresCheckpointer(schema="personalization_memory")
 
-            logger.info(
-                f"Successfully initialized DynamoDB session manager with table: {config.dynamodb_table_name}"
-            )
+            logger.info("Initialized PostgreSQL session manager (schema personalization_memory)")
             return checkpointer
 
         except Exception as e:
@@ -484,7 +472,7 @@ class PersonalizationAgent:
 
         # Compile the graph with checkpointer if available
         if self.checkpointer:
-            logger.info("Compiling graph with DynamoDB session persistence")
+            logger.info("Compiling graph with PostgreSQL session persistence")
             return workflow.compile(checkpointer=self.checkpointer)
         else:
             logger.info("Compiling graph without session persistence")

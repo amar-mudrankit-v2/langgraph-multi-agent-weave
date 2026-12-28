@@ -6,6 +6,7 @@ variables and Pydantic settings validation.
 """
 
 import os
+from urllib.parse import quote
 import logging
 from typing import Optional, Dict
 from dotenv import load_dotenv
@@ -207,7 +208,8 @@ class DatabaseConfig(BaseConfig):
         if all(
             [self.db_host, self.db_port, self.db_name, self.db_user, self.db_password]
         ):
-            return f"postgresql://{self.db_user}:{self.db_password}@{self.db_host}:{self.db_port}/{self.db_name}"
+            # Quote user and password so characters such as @ or : survive
+            return f"postgresql://{quote(self.db_user, safe='')}:{quote(self.db_password, safe='')}@{self.db_host}:{self.db_port}/{self.db_name}"
         return None
 
 
@@ -220,39 +222,16 @@ class OrderAgentConfig(DatabaseConfig):
 
         self.service_name = "order-management-agent"
 
-        # Order Management Database - PostgreSQL with DataAPI
-        self.db_name = os.getenv("ORDER_DB_NAME", "multiagent")
-        
-        # RDS DataAPI configuration - check both naming conventions
-        self.rds_cluster_arn = os.getenv("DATABASE_CLUSTER_ARN") or os.getenv("RDS_CLUSTER_ARN")
-        self.rds_secret_arn = os.getenv("DATABASE_SECRET_ARN") or os.getenv("RDS_SECRET_ARN")
-        
-        # Legacy connection parameters (kept for compatibility)
+        # Order Management Database - PostgreSQL. The same settings also locate
+        # every agent's conversation memory (see postgres_checkpointer.py).
         self.db_host = os.getenv("ORDER_DB_HOST", "localhost")
         self.db_port = int(os.getenv("ORDER_DB_PORT", "5432"))
+        self.db_name = os.getenv("ORDER_DB_NAME", "multiagent")
         self.db_user = os.getenv("ORDER_DB_USER", "postgres")
         self.db_password = os.getenv("ORDER_DB_PASSWORD", "password")
-        
-        # DataAPI query timeout
-        self.db_query_timeout = int(os.getenv("DB_QUERY_TIMEOUT", "15"))
-        
+
         # Session persistence configuration
         self.enable_session_persistence = os.getenv("ENABLE_SESSION_PERSISTENCE", "true").lower() == "true"
-        self.dynamodb_table_name = os.getenv("DYNAMODB_TABLE_NAME", "langgraph-checkpoints")
-        self.dynamodb_endpoint_url = os.getenv("DYNAMODB_ENDPOINT_URL")  # For local development
-    
-    def is_dataapi_configured(self) -> bool:
-        """Check if RDS Data API is properly configured."""
-        return bool(self.rds_cluster_arn and self.rds_secret_arn)
-    
-    def get_dataapi_config(self) -> Dict[str, str]:
-        """Get RDS Data API configuration."""
-        return {
-            "cluster_arn": self.rds_cluster_arn,
-            "secret_arn": self.rds_secret_arn,
-            "database": self.db_name,
-            "region": self.aws_default_region
-        }
 
 
 class ProductAgentConfig(DatabaseConfig):
