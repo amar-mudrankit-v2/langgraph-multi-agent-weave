@@ -13,7 +13,7 @@ from typing import Annotated, Any, TypedDict
 
 from langchain_core.language_models.chat_models import BaseChatModel
 
-from llm_factory import create_chat_model
+from agent_common.llm import create_chat_model
 from langgraph.graph import END, StateGraph
 from langgraph.graph.message import add_messages
 from langgraph.types import Command
@@ -109,7 +109,7 @@ class SupervisorAgent:
         self.graph = self._build_graph()
 
     def _initialize_llm(self) -> BaseChatModel:
-        """Initialize the chat model for the configured provider (see llm_factory.py)."""
+        """Initialize the chat model for the configured provider (see agent_common/llm.py)."""
         try:
             return create_chat_model(config)
         except Exception as e:

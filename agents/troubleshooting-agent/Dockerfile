@@ -9,11 +9,14 @@ RUN apt-get update && apt-get install -y \
     && rm -rf /var/lib/apt/lists/*
 
 # Copy requirements
-COPY pyproject.toml ./
-COPY README.md ./
+# Build context is agents/ (see scripts/build.sh), so the shared package
+# in agents/common can be installed too.
+COPY common/ ./common/
+COPY troubleshooting-agent/pyproject.toml ./
+COPY troubleshooting-agent/README.md ./
 
 # Install dependencies
-RUN pip install --no-cache-dir .
+RUN pip install --no-cache-dir ./common .
 
 # Production stage
 FROM python:3.11-slim
@@ -29,7 +32,7 @@ COPY --from=builder /usr/local/lib/python3.11/site-packages /usr/local/lib/pytho
 COPY --from=builder /usr/local/bin /usr/local/bin
 
 # Copy application code
-COPY src/ ./
+COPY troubleshooting-agent/src/ ./
 
 # Create non-root user
 RUN useradd --create-home --shell /bin/bash app

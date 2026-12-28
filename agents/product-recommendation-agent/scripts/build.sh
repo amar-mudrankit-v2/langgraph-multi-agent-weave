@@ -15,7 +15,8 @@ cd "$PROJECT_DIR"
 
 # Build Docker image
 echo "🐳 Building Docker image..."
-docker build -t product-recommendation-agent:latest .
+# Context is agents/ so the image can include agents/common
+docker build -t product-recommendation-agent:latest -f "$PROJECT_DIR/Dockerfile" "$PROJECT_DIR/.."
 
 echo "✅ Build complete!"
 echo ""

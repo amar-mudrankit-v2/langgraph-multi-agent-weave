@@ -13,7 +13,8 @@ cd "$AGENT_ROOT"
 echo "🐳 Building Docker image: order-management-agent"
 docker build \
     -t order-management-agent:latest \
-    .
+    -f "$AGENT_ROOT/Dockerfile" \
+    "$AGENT_ROOT/.."
 
 echo "✅ Order Management Agent Docker image built successfully!"
 echo "🚀 To run: docker run -p 8001:8001 order-management-agent"

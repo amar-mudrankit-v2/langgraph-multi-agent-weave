@@ -9,12 +9,15 @@ RUN apt-get update && apt-get install -y \
     && rm -rf /var/lib/apt/lists/*
 
 # Copy requirements
-COPY pyproject.toml ./
+# Build context is agents/ (see scripts/build.sh), so the shared package
+# in agents/common can be installed too.
+COPY common/ ./common/
+COPY product-recommendation-agent/pyproject.toml ./
 # Copy readme.md
-COPY README.md ./
+COPY product-recommendation-agent/README.md ./
 
 # Install dependencies
-RUN pip install --no-cache-dir -e .
+RUN pip install --no-cache-dir ./common -e .
 
 # Production stage
 FROM python:3.11-slim
@@ -30,7 +33,7 @@ COPY --from=builder /usr/local/lib/python3.11/site-packages /usr/local/lib/pytho
 COPY --from=builder /usr/local/bin /usr/local/bin
 
 # Copy application code
-COPY src/ ./
+COPY product-recommendation-agent/src/ ./
 
 # Create non-root user
 RUN useradd --create-home --shell /bin/bash app

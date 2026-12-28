@@ -8,8 +8,8 @@ from langchain_anthropic import ChatAnthropic
 from langchain_aws import ChatBedrockConverse
 from langchain_openai import ChatOpenAI
 
-import llm_factory
-from llm_factory import LLMConfigurationError, create_chat_model
+from agent_common import llm as llm_module
+from agent_common.llm import LLMConfigurationError, create_chat_model
 
 AGENTS_DIR = Path(__file__).resolve().parents[2]
 
@@ -123,14 +123,7 @@ def test_unknown_provider_is_a_clear_error(env):
 
 def test_provider_name_is_case_insensitive(env):
     env.setenv("LLM_PROVIDER", " WandB ")
-    assert llm_factory.llm_provider() == "wandb"
-
-
-def test_every_agent_has_the_same_factory_copy():
-    copies = sorted(AGENTS_DIR.glob("*/src/llm_factory.py"))
-    assert len(copies) == 5
-    for copy in copies[1:]:
-        assert copy.read_text() == copies[0].read_text(), f"{copy} differs from {copies[0]}"
+    assert llm_module.llm_provider() == "wandb"
 
 
 def test_no_agent_builds_a_model_itself():

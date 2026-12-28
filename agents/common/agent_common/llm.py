@@ -1,5 +1,6 @@
 """
 Chat model factory: the one place that knows which LLM provider is used.
+Every agent imports create_chat_model from here.
 
 Every agent asks for "a chat model" and gets a LangChain BaseChatModel, so
 tool calling, structured output and tracing work the same on every provider.

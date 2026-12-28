@@ -49,8 +49,9 @@ export class EcsStack extends cdk.Stack {
       cpu: 512,
       memory: 1024,
       desiredCount: 2,
-      dockerContext: path.join(__dirname, '../../agents/supervisor-agent'),
-      dockerfile: 'Dockerfile',
+      // Context is agents/ so the image can include the shared agents/common package
+      dockerContext: path.join(__dirname, '../../agents'),
+      dockerfile: 'supervisor-agent/Dockerfile',
     },
     {
       name: 'order-management',
@@ -58,8 +59,9 @@ export class EcsStack extends cdk.Stack {
       cpu: 512,
       memory: 1024,
       desiredCount: 2,
-      dockerContext: path.join(__dirname, '../../agents/order-management-agent'),
-      dockerfile: 'Dockerfile',
+      // Context is agents/ so the image can include the shared agents/common package
+      dockerContext: path.join(__dirname, '../../agents'),
+      dockerfile: 'order-management-agent/Dockerfile',
     },
     {
       name: 'product-recommendation',
@@ -67,8 +69,9 @@ export class EcsStack extends cdk.Stack {
       cpu: 512,
       memory: 1024,
       desiredCount: 2,
-      dockerContext: path.join(__dirname, '../../agents/product-recommendation-agent'),
-      dockerfile: 'Dockerfile',
+      // Context is agents/ so the image can include the shared agents/common package
+      dockerContext: path.join(__dirname, '../../agents'),
+      dockerfile: 'product-recommendation-agent/Dockerfile',
     },
     {
       name: 'personalization',
@@ -76,8 +79,9 @@ export class EcsStack extends cdk.Stack {
       cpu: 256,
       memory: 512,
       desiredCount: 1,
-      dockerContext: path.join(__dirname, '../../agents/personalization-agent'),
-      dockerfile: 'Dockerfile',
+      // Context is agents/ so the image can include the shared agents/common package
+      dockerContext: path.join(__dirname, '../../agents'),
+      dockerfile: 'personalization-agent/Dockerfile',
     },
     {
       name: 'troubleshooting',
@@ -85,8 +89,9 @@ export class EcsStack extends cdk.Stack {
       cpu: 256,
       memory: 512,
       desiredCount: 1,
-      dockerContext: path.join(__dirname, '../../agents/troubleshooting-agent'),
-      dockerfile: 'Dockerfile',
+      // Context is agents/ so the image can include the shared agents/common package
+      dockerContext: path.join(__dirname, '../../agents'),
+      dockerfile: 'troubleshooting-agent/Dockerfile',
     },
   ];
 

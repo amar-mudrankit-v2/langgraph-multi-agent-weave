@@ -10,7 +10,7 @@ from langgraph.prebuilt import ToolNode, tools_condition
 from langgraph.graph.message import add_messages
 from langchain_core.language_models.chat_models import BaseChatModel
 
-from llm_factory import create_chat_model
+from agent_common.llm import create_chat_model
 from langchain_core.messages import HumanMessage
 from langchain_core.prompts import ChatPromptTemplate
 from langchain_core.tools import tool
@@ -87,7 +87,7 @@ class PersonalizationAgent:
         self.graph = self._create_state_graph()
 
     def _initialize_llm(self) -> BaseChatModel:
-        """Initialize the chat model for the configured provider (see llm_factory.py)."""
+        """Initialize the chat model for the configured provider (see agent_common/llm.py)."""
         try:
             return create_chat_model(config)
         except Exception as e:

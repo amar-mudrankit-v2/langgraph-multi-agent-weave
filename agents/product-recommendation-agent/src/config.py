@@ -22,7 +22,7 @@ class ProductRecommendationConfig:
 
         # AWS Bedrock Configuration - Claude 3.7 Sonnet Cross-Region Inference Profiles
         # Environment variable takes precedence, but default to Claude 3.7 Sonnet inference profile
-        # Only used with LLM_PROVIDER=bedrock (see llm_factory.py); the default is
+        # Only used with LLM_PROVIDER=bedrock (see agent_common/llm.py); the default is
         # worked out only then, since it logs Bedrock-specific details
         self.bedrock_model_id = os.getenv("BEDROCK_MODEL_ID") or (
             self._get_default_haiku_35_inference_profile()

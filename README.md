@@ -24,12 +24,14 @@ You need Python 3.11+ and Docker (or any PostgreSQL 14+ you can reach).
    starts. Without Docker, create a `multiagent` database in your own
    PostgreSQL and set the `ORDER_DB_*` settings below.
 
-2. Install the five agents into one virtual environment:
+2. Install the shared package (`agents/common`: the chat model) and the five
+   agents into one virtual environment:
 
    ```bash
    python -m venv .venv
    source .venv/bin/activate
-   pip install -e agents/order-management-agent -e agents/personalization-agent \
+   pip install -e agents/common \
+     -e agents/order-management-agent -e agents/personalization-agent \
      -e agents/product-recommendation-agent -e agents/troubleshooting-agent \
      -e agents/supervisor-agent
    ```
@@ -75,7 +77,8 @@ You need Python 3.11+ and Docker (or any PostgreSQL 14+ you can reach).
 Run the tests (from the repository root, inside the virtual environment):
 
 ```bash
-cd agents/order-management-agent && python -m pytest
+(cd agents/common && python -m pytest)
+(cd agents/order-management-agent && python -m pytest)
 ```
 
 Unit tests need nothing running. Integration tests (marked `integration`) use
