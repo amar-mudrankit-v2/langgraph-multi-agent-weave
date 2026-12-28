@@ -146,7 +146,7 @@ async def test_concurrent_first_start_does_not_deadlock(pg_database):
 
 # --- The order agent itself (no model needed) ---------------------------------
 
-async def test_order_tools_read_the_database(pg_database):
+async def test_order_tools_read_the_database(pg_database, dummy_aws_profile):
     from agent import SimpleGraphOrderAgent
 
     agent = SimpleGraphOrderAgent()
@@ -162,7 +162,7 @@ async def test_order_tools_read_the_database(pg_database):
             await agent.checkpointer.aclose()
 
 
-async def test_order_service_starts_and_reports_healthy(pg_database):
+async def test_order_service_starts_and_reports_healthy(pg_database, dummy_aws_profile):
     import main
 
     def run_service():

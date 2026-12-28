@@ -52,3 +52,16 @@ def clean_db_env(monkeypatch):
     for var in ("ORDER_DB_HOST", "ORDER_DB_PORT", "ORDER_DB_NAME", "ORDER_DB_USER", "ORDER_DB_PASSWORD", "SEED_BASE_DATE"):
         monkeypatch.delenv(var, raising=False)
     return monkeypatch
+
+
+@pytest.fixture
+def dummy_aws_profile(tmp_path, monkeypatch):
+    """
+    A fake `default` AWS profile. The order agent still builds a Bedrock model
+    client at startup, which needs a profile to exist; these tests never call
+    the model. Remove once the model no longer runs on Bedrock.
+    """
+    credentials = tmp_path / "aws-credentials"
+    credentials.write_text("[default]\naws_access_key_id = testing\naws_secret_access_key = testing\n")
+    monkeypatch.setenv("AWS_SHARED_CREDENTIALS_FILE", str(credentials))
+    monkeypatch.setenv("AWS_CONFIG_FILE", str(tmp_path / "aws-config"))
