@@ -50,6 +50,19 @@ You need Python 3.11+ and Docker (or any PostgreSQL 14+ you can reach).
      -d '{"customer_message": "Where is order ORD-2024-001?", "session_id": "demo-1", "customer_id": "cust001"}'
    ```
 
+Run the tests (from the repository root, inside the virtual environment):
+
+```bash
+cd agents/order-management-agent && python -m pytest
+```
+
+Unit tests need nothing running. Integration tests (marked `integration`) use
+the PostgreSQL from step 1: each test creates its own temporary database and
+drops it afterwards, so your `multiagent` data is untouched. Without a
+reachable PostgreSQL they are skipped; run `python -m pytest -m "not integration"`
+to leave them out explicitly. GitHub Actions runs both on every pull request
+(`.github/workflows/tests.yml`).
+
 Settings (defaults match `docker-compose.yml`, so none are required). The
 `ORDER_DB_*` settings come from the original sample. They locate the one
 PostgreSQL, so they also apply to every agent's conversation memory, not only
