@@ -25,11 +25,15 @@ class BaseConfig:
 
         # AWS Bedrock Configuration - Claude 3.7 Sonnet Cross-Region Inference Profiles
         # Environment variable takes precedence, but default to Claude 3.7 Sonnet inference profile
-        self.bedrock_model_id = os.getenv(
-            "BEDROCK_MODEL_ID", self._get_default_haiku_35_inference_profile()
+        # Only used with LLM_PROVIDER=bedrock (see llm_factory.py); the default is
+        # worked out only then, since it logs Bedrock-specific details
+        self.bedrock_model_id = os.getenv("BEDROCK_MODEL_ID") or (
+            self._get_default_haiku_35_inference_profile()
+            if os.getenv("LLM_PROVIDER", "wandb").strip().lower() == "bedrock"
+            else None
         )
-        self.bedrock_temperature = float(os.getenv("BEDROCK_TEMPERATURE", "0.7"))
-        self.bedrock_max_tokens = int(os.getenv("BEDROCK_MAX_TOKENS", "1000"))
+        self.llm_temperature = float(os.getenv("LLM_TEMPERATURE", "0.7"))
+        self.llm_max_tokens = int(os.getenv("LLM_MAX_TOKENS", "1000"))
         self.bedrock_timeout = int(os.getenv("BEDROCK_TIMEOUT", "15"))
 
         # Application Configuration
@@ -151,7 +155,7 @@ class BaseConfig:
             raise ValueError(f"Log level must be one of: {valid_levels}")
 
         # Validate temperature
-        if not 0 <= self.bedrock_temperature <= 1:
+        if not 0 <= self.llm_temperature <= 1:
             raise ValueError("Temperature must be between 0 and 1")
 
 

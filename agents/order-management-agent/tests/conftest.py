@@ -55,13 +55,14 @@ def clean_db_env(monkeypatch):
 
 
 @pytest.fixture
-def dummy_aws_profile(tmp_path, monkeypatch):
+def dummy_llm_key(monkeypatch):
     """
-    A fake `default` AWS profile. The order agent still builds a Bedrock model
-    client at startup, which needs a profile to exist; these tests never call
-    the model. Remove once the model no longer runs on Bedrock.
+    Settings for building an agent without calling a model: the default
+    provider (W&B Inference) with a fake key. Building the client makes no
+    request, so nothing leaves the machine.
     """
-    credentials = tmp_path / "aws-credentials"
-    credentials.write_text("[default]\naws_access_key_id = testing\naws_secret_access_key = testing\n")
-    monkeypatch.setenv("AWS_SHARED_CREDENTIALS_FILE", str(credentials))
-    monkeypatch.setenv("AWS_CONFIG_FILE", str(tmp_path / "aws-config"))
+    monkeypatch.setenv("LLM_PROVIDER", "wandb")
+    monkeypatch.setenv("WANDB_API_KEY", "test-key")
+    monkeypatch.delenv("LLM_API_KEY", raising=False)
+    # The startup connection check fails fast instead of retrying
+    monkeypatch.setenv("LLM_MAX_RETRIES", "0")

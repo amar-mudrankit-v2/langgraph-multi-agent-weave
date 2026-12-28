@@ -8,7 +8,9 @@ from typing import List, TypedDict, Annotated
 from langgraph.graph import StateGraph, END
 from langgraph.prebuilt import ToolNode, tools_condition
 from langgraph.graph.message import add_messages
-from langchain_aws import ChatBedrockConverse
+from langchain_core.language_models.chat_models import BaseChatModel
+
+from llm_factory import create_chat_model
 from langchain_core.messages import HumanMessage
 from langchain_core.prompts import ChatPromptTemplate
 from langchain_core.tools import tool
@@ -68,43 +70,12 @@ class ProductRecommendationAgent:
         # Build graph using correct pattern
         self.graph = self._create_state_graph()
 
-    def _initialize_llm(self) -> ChatBedrockConverse:
-        """Initialize the AWS Bedrock LLM."""
+    def _initialize_llm(self) -> BaseChatModel:
+        """Initialize the chat model for the configured provider (see llm_factory.py)."""
         try:
-            # llm = ChatBedrockConverse(
-            #     model_id=config.bedrock_model_id,
-            #     temperature=config.bedrock_temperature,
-            #     region_name=config.aws_default_region,
-            #     # credentials_profile_name=config.aws_credentials_profile
-            # )
-            use_profile = not os.getenv(
-                "AWS_EXECUTION_ENV"
-            )  # Not running in AWS Lambda/ECS
-
-            llm_kwargs = {
-                "model_id": config.bedrock_model_id,
-                "temperature": config.bedrock_temperature,
-                "max_tokens": config.bedrock_max_tokens,
-                "region_name": config.aws_default_region,
-                # "performance_config": {"latency": "optimized"},
-            }
-
-            # Add credential profile for local development
-            if use_profile:
-                llm_kwargs["credentials_profile_name"] = config.aws_credentials_profile
-                logger.info(
-                    f"Using AWS credential profile: {config.aws_credentials_profile}"
-                )
-            else:
-                logger.info(
-                    "Using default AWS credential chain (IAM roles, environment variables, etc.)"
-                )
-
-            llm = ChatBedrockConverse(**llm_kwargs)
-            logger.info("Successfully initialized Bedrock LLM")
-            return llm
+            return create_chat_model(config)
         except Exception as e:
-            logger.error(f"Failed to initialize Bedrock LLM: {e}")
+            logger.error(f"Failed to initialize chat model: {e}")
             raise
 
     def _initialize_session_manager(self) -> PostgresCheckpointer | None:

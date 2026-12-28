@@ -38,6 +38,4 @@ jobs:
       - run: |
           set -o pipefail
           python -m pytest -rs | tee pytest.log
-        env:
-          AWS_DEFAULT_REGION: us-east-1
       - run: "! grep -q 'SKIPPED' pytest.log"
