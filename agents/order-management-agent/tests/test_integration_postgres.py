@@ -16,7 +16,7 @@ from langgraph.graph import END, START, StateGraph
 
 from config import config
 from db_init import DatabaseInitializer
-from postgres_checkpointer import PostgresCheckpointer
+from agent_common.memory import PostgresCheckpointer
 from postgresql_tools import PostgreSQLQueryExecutor
 
 pytestmark = pytest.mark.integration
@@ -146,7 +146,7 @@ async def test_concurrent_first_start_does_not_deadlock(pg_database):
 
 # --- The order agent itself (no model needed) ---------------------------------
 
-async def test_order_tools_read_the_database(pg_database, dummy_aws_profile):
+async def test_order_tools_read_the_database(pg_database, dummy_llm_key):
     from agent import SimpleGraphOrderAgent
 
     agent = SimpleGraphOrderAgent()
@@ -162,7 +162,7 @@ async def test_order_tools_read_the_database(pg_database, dummy_aws_profile):
             await agent.checkpointer.aclose()
 
 
-async def test_order_service_starts_and_reports_healthy(pg_database, dummy_aws_profile):
+async def test_order_service_starts_and_reports_healthy(pg_database, dummy_llm_key):
     import main
 
     def run_service():

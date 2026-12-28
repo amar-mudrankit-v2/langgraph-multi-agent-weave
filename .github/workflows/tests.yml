@@ -32,12 +32,13 @@ jobs:
         with:
           python-version: "3.12"
           cache: pip
-      - run: pip install -e .
+      - run: pip install -e ../common -e .
+      - name: Shared package tests
+        working-directory: agents/common
+        run: python -m pytest -rs
       # Integration tests skip themselves when PostgreSQL is unreachable, so
       # fail the job if any were skipped here, where the database must exist.
       - run: |
           set -o pipefail
           python -m pytest -rs | tee pytest.log
-        env:
-          AWS_DEFAULT_REGION: us-east-1
       - run: "! grep -q 'SKIPPED' pytest.log"

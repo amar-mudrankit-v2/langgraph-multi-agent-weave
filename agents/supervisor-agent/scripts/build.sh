@@ -13,7 +13,8 @@ cd "$AGENT_ROOT"
 echo "🐳 Building Docker image: supervisor-agent"
 docker build \
     -t supervisor-agent:latest \
-    .
+    -f "$AGENT_ROOT/Dockerfile" \
+    "$AGENT_ROOT/.."
 
 echo "✅ Supervisor Agent Docker image built successfully!"
 echo "🚀 To run: docker run -p 8000:8000 supervisor-agent"
