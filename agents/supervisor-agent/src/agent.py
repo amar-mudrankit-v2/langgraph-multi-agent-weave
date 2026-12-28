@@ -20,7 +20,7 @@ from langgraph.types import Command
 
 import client
 import config as supervisor_config
-from postgres_checkpointer import PostgresCheckpointer
+from agent_common.memory import PostgresCheckpointer
 from shared.models import (
     AgentRequest,
     SupervisorRequest,

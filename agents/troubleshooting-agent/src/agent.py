@@ -30,7 +30,7 @@ from models import (
     TroubleshootingSolution,
 )
 from prompts import TROUBLESHOOTING_SYSTEM_PROMPT
-from postgres_checkpointer import PostgresCheckpointer
+from agent_common.memory import PostgresCheckpointer
 
 from config import config
 

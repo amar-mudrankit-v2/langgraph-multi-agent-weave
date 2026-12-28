@@ -12,5 +12,6 @@ for an agent installed on its own.
 | Module | Provides |
 | --- | --- |
 | `agent_common.llm` | `create_chat_model(config)`: the chat model for the provider in `LLM_PROVIDER` (W&B Inference by default) |
+| `agent_common.memory` | `PostgresCheckpointer(schema=...)`: each agent's conversation memory, in its own schema of the one PostgreSQL |
 
 Tests: `cd agents/common && pip install -e ".[test]" && python -m pytest`

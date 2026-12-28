@@ -227,7 +227,7 @@ class OrderAgentConfig(DatabaseConfig):
         self.service_name = "order-management-agent"
 
         # Order Management Database - PostgreSQL. The same settings also locate
-        # every agent's conversation memory (see postgres_checkpointer.py).
+        # every agent's conversation memory (see agents/common/agent_common/memory.py).
         self.db_host = os.getenv("ORDER_DB_HOST", "localhost")
         self.db_port = int(os.getenv("ORDER_DB_PORT", "5432"))
         self.db_name = os.getenv("ORDER_DB_NAME", "multiagent")

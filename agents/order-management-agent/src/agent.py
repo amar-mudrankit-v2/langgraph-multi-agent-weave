@@ -20,7 +20,7 @@ from langgraph.prebuilt import ToolNode, tools_condition
 
 from config import config
 from db_init import DatabaseInitializationError, DatabaseInitializer
-from postgres_checkpointer import PostgresCheckpointer
+from agent_common.memory import PostgresCheckpointer
 from postgresql_tools import PostgreSQLQueryExecutor
 from shared.models import AgentRequest, AgentResponse, AgentType, ToolCall
 from shared.utils import truncate_text

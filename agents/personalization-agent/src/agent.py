@@ -34,7 +34,7 @@ from models import (
 from prompts import PERSONALIZATION_SYSTEM_PROMPT
 
 from config import config
-from postgres_checkpointer import PostgresCheckpointer
+from agent_common.memory import PostgresCheckpointer
 
 logger = logging.getLogger(__name__)
 

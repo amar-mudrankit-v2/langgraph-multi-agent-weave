@@ -5,8 +5,8 @@ from contextlib import asynccontextmanager
 
 import pytest
 
-import postgres_checkpointer
-from postgres_checkpointer import PostgresCheckpointer
+from agent_common import memory
+from agent_common.memory import PostgresCheckpointer
 
 
 class FakeLockConnection:
@@ -53,7 +53,7 @@ def make_checkpointer(pool, setup):
 @pytest.fixture(autouse=True)
 def fast_sleep(monkeypatch):
     real_sleep = asyncio.sleep
-    monkeypatch.setattr(postgres_checkpointer.asyncio, "sleep", lambda _s: real_sleep(0))
+    monkeypatch.setattr(memory.asyncio, "sleep", lambda _s: real_sleep(0))
 
 
 async def test_concurrent_first_use_runs_setup_once():
@@ -128,3 +128,12 @@ async def test_failed_setup_is_retried_on_next_use():
     await checkpointer._ensure_ready()
     assert checkpointer._ready
     assert len(attempts) == 2
+
+
+async def test_checkpointer_uses_its_own_schema():
+    checkpointer = PostgresCheckpointer(schema="order_management_memory", conninfo="postgresql://x/y")
+    kwargs = checkpointer.conn.kwargs
+    assert kwargs["options"] == "-c search_path=order_management_memory"
+    # AsyncPostgresSaver needs these on every connection
+    assert kwargs["autocommit"] is True
+    assert kwargs["prepare_threshold"] == 0

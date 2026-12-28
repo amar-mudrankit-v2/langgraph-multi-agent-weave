@@ -16,7 +16,7 @@ from langgraph.graph import END, START, StateGraph
 
 from config import config
 from db_init import DatabaseInitializer
-from postgres_checkpointer import PostgresCheckpointer
+from agent_common.memory import PostgresCheckpointer
 from postgresql_tools import PostgreSQLQueryExecutor
 
 pytestmark = pytest.mark.integration
