@@ -47,14 +47,9 @@ class TroubleshootingConfig:
         self.max_retries = int(os.getenv("MAX_RETRIES", "3"))
         self.retry_backoff_factor = float(os.getenv("RETRY_BACKOFF_FACTOR", "2.0"))
 
-        # Knowledge Base Configuration
-        self.faq_knowledge_base_id = os.getenv(
-            "FAQ_KNOWLEDGE_BASE_ID", "FAQ_KB_DEFAULT"
-        )
-        self.troubleshooting_knowledge_base_id = os.getenv(
-            "TROUBLESHOOTING_KNOWLEDGE_BASE_ID", "TROUBLESHOOT_KB_DEFAULT"
-        )
-         # Session persistence configuration
+        # The knowledge base is read from agents/knowledge-base (KNOWLEDGE_BASE_DIR)
+
+        # Session persistence configuration
         self.enable_session_persistence = os.getenv("ENABLE_SESSION_PERSISTENCE", "true").lower() == "true"
 
     def _get_default_claude_37_inference_profile(self) -> str:

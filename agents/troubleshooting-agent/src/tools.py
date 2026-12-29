@@ -1,5 +1,5 @@
 """
-Tools for Troubleshooting Agent using AWS Bedrock Knowledge Base.
+Tools for Troubleshooting Agent, searching the local knowledge base.
 """
 
 import logging
@@ -7,8 +7,7 @@ from typing import List, Dict, Any
 from knowledge_base import (
     search_faq_knowledge_base,
     search_troubleshooting_knowledge_base,
-    search_combined_knowledge_base,
-    get_fallback_results
+    search_combined_knowledge_base
 )
 
 logger = logging.getLogger(__name__)
@@ -16,7 +15,7 @@ logger = logging.getLogger(__name__)
 
 async def search_faq_for_product_info(query: str, limit: int = 5) -> List[Dict[str, Any]]:
     """
-    Search FAQ knowledge base for product information and warranty details using Bedrock.
+    Search FAQ knowledge base for product information and warranty details.
     
     Args:
         query (str): Search query
@@ -27,12 +26,7 @@ async def search_faq_for_product_info(query: str, limit: int = 5) -> List[Dict[s
     """
     try:
         results = await search_faq_knowledge_base(query, limit)
-        
-        # If no results from Bedrock KB, try fallback
-        if not results:
-            fallback_results = await get_fallback_results(query, limit)
-            results = fallback_results
-        
+
         faq_results = []
         for result in results:
             faq_results.append({
@@ -54,7 +48,7 @@ async def search_faq_for_product_info(query: str, limit: int = 5) -> List[Dict[s
 
 async def search_troubleshooting_guides(query: str, limit: int = 5) -> List[Dict[str, Any]]:
     """
-    Search troubleshooting guides for issue resolution steps using Bedrock Knowledge Base.
+    Search troubleshooting guides for issue resolution steps in the local knowledge base.
     
     Args:
         query (str): Search query describing the issue
@@ -65,12 +59,7 @@ async def search_troubleshooting_guides(query: str, limit: int = 5) -> List[Dict
     """
     try:
         results = await search_troubleshooting_knowledge_base(query, limit)
-        
-        # If no results from Bedrock KB, try fallback
-        if not results:
-            fallback_results = await get_fallback_results(query, limit)
-            results = fallback_results
-        
+
         guide_results = []
         for result in results:
             guide_results.append({
@@ -92,7 +81,7 @@ async def search_troubleshooting_guides(query: str, limit: int = 5) -> List[Dict
 
 async def search_product_specific_help(product_name: str, category: str = None) -> List[Dict[str, Any]]:
     """
-    Search for product-specific help information using Bedrock Knowledge Base.
+    Search for product-specific help information in the local knowledge base.
     
     Args:
         product_name (str): Name of the product
@@ -109,12 +98,7 @@ async def search_product_specific_help(product_name: str, category: str = None) 
         
         # Search both FAQ and troubleshooting knowledge bases
         results = await search_combined_knowledge_base(query, limit=10)
-        
-        # If no results from Bedrock KB, try fallback
-        if not results:
-            fallback_results = await get_fallback_results(query, 5)
-            results = fallback_results
-        
+
         help_results = []
         for result in results:
             # Prioritize exact product matches
@@ -147,7 +131,7 @@ async def search_product_specific_help(product_name: str, category: str = None) 
 
 async def search_category_issues(category: str, issue_keywords: List[str] = None) -> List[Dict[str, Any]]:
     """
-    Search for common issues within a product category using Bedrock Knowledge Base.
+    Search for common issues within a product category in the local knowledge base.
     
     Args:
         category (str): Product category (headphones, watch, speaker, computer, phone)
@@ -164,12 +148,7 @@ async def search_category_issues(category: str, issue_keywords: List[str] = None
         
         # Search troubleshooting knowledge base for category-specific issues
         results = await search_troubleshooting_knowledge_base(query, limit=8)
-        
-        # If no results from Bedrock KB, try fallback
-        if not results:
-            fallback_results = await get_fallback_results(query, 5)
-            results = fallback_results
-        
+
         category_results = []
         for result in results:
             # Boost relevance for exact category matches
@@ -199,7 +178,7 @@ async def search_category_issues(category: str, issue_keywords: List[str] = None
 
 async def get_warranty_information(product_name: str = None, category: str = None) -> List[Dict[str, Any]]:
     """
-    Get warranty information for products using Bedrock Knowledge Base.
+    Get warranty information for products in the local knowledge base.
     
     Args:
         product_name (str, optional): Specific product name
@@ -218,12 +197,7 @@ async def get_warranty_information(product_name: str = None, category: str = Non
         
         # Search FAQ knowledge base for warranty information
         results = await search_faq_knowledge_base(query, limit=5)
-        
-        # If no results from Bedrock KB, try fallback
-        if not results:
-            fallback_results = await get_fallback_results(query, 3)
-            results = fallback_results
-        
+
         warranty_results = []
         for result in results:
             # Filter for warranty-related content
@@ -247,7 +221,7 @@ async def get_warranty_information(product_name: str = None, category: str = Non
 
 async def search_comprehensive_help(query: str, limit: int = 10) -> List[Dict[str, Any]]:
     """
-    Perform comprehensive search across all knowledge bases using Bedrock.
+    Perform comprehensive search across all knowledge bases.
     
     Args:
         query (str): Search query
@@ -259,12 +233,7 @@ async def search_comprehensive_help(query: str, limit: int = 10) -> List[Dict[st
     try:
         # Search combined knowledge base
         results = await search_combined_knowledge_base(query, limit)
-        
-        # If no results from Bedrock KB, try fallback
-        if not results:
-            fallback_results = await get_fallback_results(query, limit)
-            results = fallback_results
-        
+
         comprehensive_results = []
         for result in results:
             comprehensive_results.append({

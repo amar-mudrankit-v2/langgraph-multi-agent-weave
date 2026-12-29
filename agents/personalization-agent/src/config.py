@@ -47,10 +47,7 @@ class PersonalizationConfig:
         self.max_retries = int(os.getenv("MAX_RETRIES", "3"))
         self.retry_backoff_factor = float(os.getenv("RETRY_BACKOFF_FACTOR", "2.0"))
 
-        # Knowledge Base Configuration
-        self.browsing_history_knowledge_base_id = os.getenv(
-            "BROWSING_HISTORY_KNOWLEDGE_BASE_ID", "BROWSING_KB_DEFAULT"
-        )
+        # The knowledge base is read from agents/knowledge-base (KNOWLEDGE_BASE_DIR)
 
         # Session persistence configuration
         self.enable_session_persistence = os.getenv("ENABLE_SESSION_PERSISTENCE", "true").lower() == "true"

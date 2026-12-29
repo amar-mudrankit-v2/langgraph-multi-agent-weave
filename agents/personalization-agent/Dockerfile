@@ -34,6 +34,10 @@ COPY --from=builder /usr/local/bin /usr/local/bin
 # Copy application code
 COPY personalization-agent/src/ ./
 
+# The knowledge base this agent searches (agents/knowledge-base)
+COPY knowledge-base/ ./knowledge-base/
+ENV KNOWLEDGE_BASE_DIR=/app/knowledge-base
+
 # Create non-root user
 RUN useradd --create-home --shell /bin/bash app
 RUN chown -R app:app /app

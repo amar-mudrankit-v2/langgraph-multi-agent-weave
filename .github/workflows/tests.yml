@@ -32,9 +32,15 @@ jobs:
         with:
           python-version: "3.12"
           cache: pip
-      - run: pip install -e ../common -e .
+      - run: pip install -e ../common -e . -e ../troubleshooting-agent -e ../personalization-agent
       - name: Shared package tests
         working-directory: agents/common
+        run: python -m pytest -rs
+      - name: Troubleshooting agent tests
+        working-directory: agents/troubleshooting-agent
+        run: python -m pytest -rs
+      - name: Personalization agent tests
+        working-directory: agents/personalization-agent
         run: python -m pytest -rs
       # Integration tests skip themselves when PostgreSQL is unreachable, so
       # fail the job if any were skipped here, where the database must exist.

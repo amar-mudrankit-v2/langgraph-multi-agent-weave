@@ -3,7 +3,8 @@
 > **About this fork.** This repository starts from the
 > [AWS guidance sample](https://github.com/aws-solutions-library-samples/guidance-for-multi-agent-orchestration-langgraph-on-aws)
 > (Apache-2.0, full history kept) and changes it to run on a laptop. So far,
-> storage runs on a local PostgreSQL instead of Aurora and DynamoDB, and the
+> storage runs on a local PostgreSQL instead of Aurora and DynamoDB, the
+> knowledge base is searched locally instead of with Bedrock, and the
 > model is a setting: W&B Inference (CoreWeave Serverless Inference) by
 > default, or OpenAI, any OpenAI-compatible server, Anthropic or Bedrock.
 > The original AWS instructions follow the section below.
@@ -79,6 +80,8 @@ Run the tests (from the repository root, inside the virtual environment):
 ```bash
 (cd agents/common && python -m pytest)
 (cd agents/order-management-agent && python -m pytest)
+(cd agents/troubleshooting-agent && python -m pytest)
+(cd agents/personalization-agent && python -m pytest)
 ```
 
 Unit tests need nothing running. Integration tests (marked `integration`) use
@@ -104,8 +107,8 @@ to order data:
 
 The personalization and product recommendation agents keep their own SQLite
 files, as in the original sample. The troubleshooting and personalization
-agents still search Amazon Bedrock Knowledge Bases, so those searches fail
-without AWS for now.
+agents search the sample's knowledge base files in `agents/knowledge-base`
+locally, with BM25 keyword ranking, instead of Amazon Bedrock Knowledge Bases.
 
 ## Table of Contents
 
