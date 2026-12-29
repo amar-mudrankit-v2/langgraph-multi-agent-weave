@@ -20,6 +20,7 @@ from langgraph.types import Command
 
 import client
 import config as supervisor_config
+from agent_common import tracing
 from agent_common.memory import PostgresCheckpointer
 from shared.models import (
     AgentRequest,
@@ -292,9 +293,16 @@ class SupervisorAgent:
             max_response_length=self.max_response_words,
         )
 
-        # Call agent via HTTP
+        # Call agent via HTTP, inside a sub-agent span; the headers carry the
+        # trace so the sub-agent's own spans nest under this one
         try:
-            response = await self.client.call_agent(agent_type, agent_request)
+            with tracing.subagent(agent_type, message=state["customer_message"]) as span:
+                response = await self.client.call_agent(
+                    agent_type, agent_request, headers=tracing.outgoing_headers(state["session_id"])
+                )
+                if span is not None:
+                    answer = response.get("response") if isinstance(response, dict) else None
+                    span.record(output_messages=[tracing.assistant(str(answer if answer is not None else response))])
             logger.info(f"Received response from {agent_type}: {response}")
 
             # Update agent responses
@@ -489,15 +497,14 @@ class SupervisorAgent:
         Returns:
             Graph configuration dictionary
         """
+        # The Weave tracer reaches every model call made inside the graph
+        graph_config: dict = {"callbacks": tracing.callbacks()}
         if self.checkpointer:
-            return {
-                "configurable": {
-                    "thread_id": session_id,
-                    "checkpoint_ns": "supervisor",
-                }
+            graph_config["configurable"] = {
+                "thread_id": session_id,
+                "checkpoint_ns": "supervisor",
             }
-        else:
-            return {}
+        return graph_config
 
     def _publish_websocket_update(self, session_id: str, update: dict[str, Any]) -> None:
         """
@@ -692,6 +699,15 @@ class SupervisorAgent:
             yield error_update
 
     async def process_request(self, request: SupervisorRequest) -> dict[str, Any]:
+        """One customer turn, traced in Weave as one trace."""
+        with tracing.turn(request.session_id, request.customer_message, agent_name="supervisor") as turn:
+            result = await self._process_request(request)
+            answer = result.get("response") if isinstance(result, dict) else None
+            if answer:
+                turn.record(output_messages=[tracing.assistant(str(answer))])
+            return result
+
+    async def _process_request(self, request: SupervisorRequest) -> dict[str, Any]:
         """
         Process a customer support request using the LangGraph.
 
@@ -840,6 +856,8 @@ class SupervisorAgent:
 
         except Exception as e:
             logger.error(f"Error processing request: {e}")
+            # The turn failed even though the customer still gets an answer
+            tracing.record_turn_error(e)
             
             # Publish error event
             error_update = {
@@ -1094,7 +1112,8 @@ class SupervisorAgent:
             Consider what the customer was trying to accomplish and suggest alternative ways they might get help.
             """
 
-            error_result = await self.error_handler.ainvoke(error_prompt)
+            # Runs outside the graph, so the tracer is passed here directly
+            error_result = await self.error_handler.ainvoke(error_prompt, config={"callbacks": tracing.callbacks()})
 
             logger.info(f"Error escalation needed: {error_result.escalation_needed}")
             logger.info(f"Suggested actions: {error_result.suggested_actions}")

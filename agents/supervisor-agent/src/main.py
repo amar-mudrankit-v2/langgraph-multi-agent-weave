@@ -19,6 +19,7 @@ import uvicorn
 
 from shared.models import SupervisorRequest, SupervisorResponse
 from agent import SupervisorAgent
+from agent_common import tracing
 from config import config
 from websocket_event_client import WebSocketEventClient, EventMessage
 
@@ -164,6 +165,7 @@ async def lifespan(app: FastAPI):
             websocket_client = None
 
         # Initialize supervisor agent with WebSocket client
+        tracing.init_tracing("supervisor")
         supervisor_agent = SupervisorAgent(websocket_client=websocket_client)
 
         # Log service discovery information
@@ -201,6 +203,7 @@ app = FastAPI(
     description="Main coordinator for multi-agent customer support system",
     version="1.0.0",
     lifespan=lifespan,
+    **tracing.fastapi_options(),
 )
 
 # Add CORS middleware

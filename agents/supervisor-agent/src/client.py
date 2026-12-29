@@ -220,7 +220,7 @@ class SubAgentClient:
             },
         }
 
-    async def call_agent(self, agent_type: str, request: AgentRequest):
+    async def call_agent(self, agent_type: str, request: AgentRequest, headers: dict[str, str] | None = None):
         """
         Call a specific agent service.
 
@@ -253,7 +253,7 @@ class SubAgentClient:
 
                 try:
                     print(f"Making POST request to {full_url}")
-                    response = await client.post(full_url, json=agent_request_data)
+                    response = await client.post(full_url, json=agent_request_data, headers=headers)
                     print(f"POST request completed successfully")
 
                 except Exception as post_error:

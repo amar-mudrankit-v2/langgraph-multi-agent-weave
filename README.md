@@ -54,9 +54,19 @@ You need Python 3.11+ and Docker (or any PostgreSQL 14+ you can reach).
    | `anthropic` | Anthropic | `ANTHROPIC_API_KEY` | `claude-haiku-5-5` |
    | `bedrock` | Amazon Bedrock, as in the original sample | AWS credentials | `BEDROCK_MODEL_ID` |
 
-   Optional: `LLM_MODEL` (any model the provider serves), `WANDB_PROJECT`
-   (`team/project` that W&B Inference usage is billed to), `LLM_TEMPERATURE`
+   Optional: `LLM_MODEL` (any model the provider serves), `LLM_TEMPERATURE`
    and `LLM_MAX_TOKENS` (override each agent's defaults).
+
+   To trace in Weave, also set `WANDB_PROJECT=<entity>/<project>` (your W&B
+   user or team name, then a project name; W&B creates the project on first
+   use). Each customer turn then appears as one trace in the project's
+   Agents view, across the services: the supervisor's routing call, each
+   sub-agent it calls, and their model and tool calls with token usage. The
+   same setting bills W&B Inference usage to that project. So far the
+   supervisor and the order management agent are traced. Without
+   `WANDB_PROJECT` nothing is traced. To look at spans without W&B, set
+   `TRACE_SPANS_FILE=<path>` instead: each service appends its spans to
+   that file as JSON lines.
 
 4. Start each agent in its own terminal, from its `src` folder:
 
