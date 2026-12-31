@@ -27,6 +27,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import time
 from contextlib import contextmanager
 from typing import Any, AsyncIterator, Callable, Iterator, Mapping, Optional
 from uuid import UUID
@@ -56,6 +57,8 @@ from weave.conversation import (  # noqa: E402
 logger = logging.getLogger(__name__)
 
 CONVERSATION_HEADER = "x-conversation-id"
+INIT_ATTEMPTS = 3
+INIT_RETRY_SECONDS = 2.0
 
 _enabled = False
 
@@ -99,12 +102,25 @@ def init_tracing(service: str) -> bool:
         return False
     import weave
 
-    # Our spans come from WeaveTracer; Weave's automatic LangChain and OpenAI
-    # patches would record every call a second time, in the Traces tab
-    weave.init(project, settings={"implicitly_patch_integrations": False})
-    _enabled = True
-    logger.info("Weave tracing on for %s, project %s", service, project)
-    return True
+    # Tracing must never stop an agent from starting. Retries cover services
+    # starting together: they all try to create a new project at once, and
+    # W&B rejects all but one with a duplicate-name error.
+    for attempt in range(1, INIT_ATTEMPTS + 1):
+        try:
+            # Our spans come from WeaveTracer; Weave's automatic LangChain and
+            # OpenAI patches would record every call a second time
+            weave.init(project, settings={"implicitly_patch_integrations": False})
+        except Exception as error:
+            if attempt == INIT_ATTEMPTS:
+                logger.error("Weave tracing OFF for %s: could not start Weave for %s: %s", service, project, error)
+                return False
+            logger.warning("Starting Weave for %s failed (attempt %d), retrying: %s", service, attempt, error)
+            time.sleep(INIT_RETRY_SECONDS * attempt)
+            continue
+        _enabled = True
+        logger.info("Weave tracing on for %s, project %s", service, project)
+        return True
+    return False
 
 
 def _write_spans_to(path: str) -> None:

@@ -228,6 +228,40 @@ def test_tracing_is_off_without_a_project(monkeypatch):
     assert in_another_process(lambda: tracing.outgoing_headers("sess-5")) == {"x-conversation-id": "sess-5"}
 
 
+def fake_weave_init(monkeypatch, failures):
+    """Replace weave.init with one that fails `failures` times, then succeeds."""
+    import weave
+
+    calls = []
+
+    def init(project, settings=None):
+        calls.append(project)
+        if len(calls) <= failures:
+            raise RuntimeError("Duplicate entry for project")
+
+    monkeypatch.setattr(weave, "init", init)
+    monkeypatch.setattr(tracing, "INIT_RETRY_SECONDS", 0)
+    monkeypatch.setattr(tracing, "_enabled", False)
+    monkeypatch.setenv("WANDB_PROJECT", "team/demo")
+    monkeypatch.delenv("TRACE_SPANS_FILE", raising=False)
+    return calls
+
+
+def test_weave_start_is_retried(monkeypatch):
+    # Services starting together race to create a new project
+    calls = fake_weave_init(monkeypatch, failures=2)
+    assert tracing.init_tracing("order_management") is True
+    assert len(calls) == 3
+    assert tracing.tracing_enabled()
+
+
+def test_weave_failing_to_start_does_not_stop_the_agent(monkeypatch):
+    calls = fake_weave_init(monkeypatch, failures=99)
+    assert tracing.init_tracing("order_management") is False  # no exception
+    assert len(calls) == tracing.INIT_ATTEMPTS
+    assert tracing.callbacks() == []
+
+
 def test_failed_turn_is_marked_as_an_error(spans):
     with tracing.turn("sess-7", "Help", agent_name="supervisor"):
         tracing.record_turn_error(RuntimeError("graph crashed"))
