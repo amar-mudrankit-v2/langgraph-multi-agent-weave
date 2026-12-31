@@ -104,8 +104,18 @@ def test_subagent_calls_nest_under_the_supervisors_span(spans):
     # Calls made in the sub-agent's service are credited to that agent
     assert chat_span.attributes["gen_ai.agent.name"] == "order_management"
     assert tool_span.attributes["gen_ai.agent.name"] == "order_management"
+    # Every span carries the system's version, so versions can be compared
+    assert {s.attributes["gen_ai.agent.version"] for s in by_name.values()} == {"v1"}
     assert "ORD-1 has shipped." in sub_span.attributes["gen_ai.output.messages"]
     assert headers["traceparent"].split("-")[1] == format(turn_span.context.trace_id, "032x")
+
+
+def test_agent_version_comes_from_the_environment(spans, monkeypatch):
+    monkeypatch.setenv("AGENT_VERSION", "v2")
+    with tracing.turn("sess-11", "Hi", agent_name="supervisor"):
+        with tracing.subagent("order_management", message="Hi"):
+            fake_model(answer("Hello.")).invoke("Hi", config={"callbacks": tracing.callbacks()})
+    assert {s.attributes["gen_ai.agent.version"] for s in spans().values()} == {"v2"}
 
 
 def test_supervisor_model_call_is_credited_to_the_supervisor(spans):

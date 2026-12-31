@@ -65,6 +65,25 @@ def weave_project() -> Optional[str]:
     return (os.getenv("WANDB_PROJECT") or "").strip() or None
 
 
+def agent_version() -> str:
+    """
+    The version of the agent system, stamped on every span (AGENT_VERSION,
+    default v1). Weave's Agents view lists versions per agent, so v1, v2 and
+    v3 of the same agents can be compared side by side.
+    """
+    return (os.getenv("AGENT_VERSION") or "").strip() or "v1"
+
+
+def _stamp(span: Any, **attributes: Any) -> None:
+    """Set attributes on a Weave span's OpenTelemetry span, if it has one."""
+    otel_span = getattr(span, "_otel_span", None)
+    if otel_span is None:
+        return
+    for key, value in attributes.items():
+        if value is not None and value != "":
+            otel_span.set_attribute(key, value)
+
+
 def init_tracing(service: str) -> bool:
     """Start Weave for this service if a project is configured. Returns whether tracing is on."""
     global _enabled
@@ -141,6 +160,7 @@ def turn(conversation_id: str, user_message: str, agent_name: str, model: str = 
     """
     with Conversation(conversation_id=conversation_id, agent_name=agent_name, model=model) as conversation:
         with conversation.start_turn(user_message=user_message) as current:
+            _stamp(current, **{"gen_ai.agent.version": agent_version()})
             yield current
 
 
@@ -155,6 +175,7 @@ def subagent(name: str, message: str = "") -> Iterator[Optional[SubAgent]]:
     if message:
         span.input_messages = [Message(role="user", content=message)]
     with span:
+        _stamp(span, **{"gen_ai.agent.version": agent_version()})
         yield span
 
 
@@ -240,9 +261,10 @@ def _start(span: LLM | Tool, name: str) -> None:
     # model and tool call in the trace to the root agent, the supervisor,
     # even those made inside a sub-agent's own service.
     conversation = get_current_conversation()
-    otel_span = getattr(span, "_otel_span", None)
-    if conversation is not None and conversation.agent_name and otel_span is not None:
-        otel_span.set_attribute("gen_ai.agent.name", conversation.agent_name)
+    _stamp(span, **{
+        "gen_ai.agent.name": conversation.agent_name if conversation is not None else None,
+        "gen_ai.agent.version": agent_version(),
+    })
 
 
 def _to_weave_message(message: BaseMessage) -> Message:

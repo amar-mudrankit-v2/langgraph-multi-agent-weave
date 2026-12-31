@@ -64,7 +64,9 @@ You need Python 3.11+ and Docker (or any PostgreSQL 14+ you can reach).
    sub-agent it calls, and their model and tool calls with token usage. The
    same setting bills W&B Inference usage to that project. All five agents
    are traced, through both `/process` and the supervisor's streaming
-   endpoints. Without `WANDB_PROJECT` nothing is traced. To look at spans without W&B, set
+   endpoints. Without `WANDB_PROJECT` nothing is traced. `AGENT_VERSION`
+   (default `v1`) labels every span, so the Agents view can compare
+   versions of the same agents. To look at spans without W&B, set
    `TRACE_SPANS_FILE=<path>` instead: each service appends its spans to
    that file as JSON lines.
 
