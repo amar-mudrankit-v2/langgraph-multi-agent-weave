@@ -20,6 +20,7 @@ from langgraph.prebuilt import ToolNode, tools_condition
 
 from config import config
 from db_init import DatabaseInitializationError, DatabaseInitializer
+from agent_common import tracing
 from agent_common.memory import PostgresCheckpointer
 from postgresql_tools import PostgreSQLQueryExecutor
 from shared.models import AgentRequest, AgentResponse, AgentType, ToolCall
@@ -149,15 +150,14 @@ class SimpleGraphOrderAgent:
         Returns:
             Graph configuration dictionary
         """
+        # The Weave tracer reaches every model and tool call made inside the graph
+        graph_config: dict = {"callbacks": tracing.callbacks()}
         if self.checkpointer:
-            return {
-                "configurable": {
-                    "thread_id": session_id,
-                    "checkpoint_ns": "order-management",
-                }
+            graph_config["configurable"] = {
+                "thread_id": session_id,
+                "checkpoint_ns": "order-management",
             }
-        else:
-            return {}
+        return graph_config
 
     def _create_database_tools(self):
         """Create pure database tools without LLM calls."""

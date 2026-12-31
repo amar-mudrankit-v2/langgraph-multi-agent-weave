@@ -9,12 +9,13 @@ import time
 from contextlib import asynccontextmanager
 from typing import Dict, Any
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
 from shared.models import AgentRequest, AgentResponse
 from agent import SimpleGraphOrderAgent
+from agent_common import tracing
 from config import config
 
 # Set up logging
@@ -32,6 +33,7 @@ async def lifespan(app: FastAPI):
     
     try:
         logger.info("Initializing Order Management Agent...")
+        tracing.init_tracing("order_management")
         agent = SimpleGraphOrderAgent()
         
         # Initialize database connection pool
@@ -73,7 +75,8 @@ app = FastAPI(
     title="Order Management Agent",
     description="LangGraph-based order management agent for customer support",
     version="1.0.0",
-    lifespan=lifespan
+    lifespan=lifespan,
+    **tracing.fastapi_options(),
 )
 
 # Add CORS middleware
@@ -121,15 +124,17 @@ async def health_check():
 
 
 @app.post("/process", response_model=AgentResponse)
-async def process_request(request: AgentRequest):
+async def process_request(request: AgentRequest, http_request: Request):
     """Process a customer order-related request."""
     if agent is None:
         raise HTTPException(status_code=503, detail="Agent not initialized")
     
     try:
         logger.info(f"Processing order management request: {request.customer_message[:100]}...")
-        
-        response = await agent.process_request(request)
+
+        # Continue the supervisor's trace: this agent's spans nest under its call
+        with tracing.continue_trace(http_request.headers, agent_name="order_management", conversation_id=request.session_id):
+            response = await agent.process_request(request)
         
         logger.info(f"Request processed successfully with confidence: {response.confidence_score:.2f}")
         
