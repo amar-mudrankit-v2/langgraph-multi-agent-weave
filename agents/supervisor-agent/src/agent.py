@@ -229,6 +229,13 @@ class SupervisorAgent:
         # Combined intent analysis and agent selection with direct response capability
         supervisor_decision = await self._make_supervisor_decision(state)
         logger.info(f"Supervisor decision: {supervisor_decision}")
+        # The routing decision, searchable on the turn in Weave
+        tracing.annotate_turn(**{
+            "routing.primary_intent": supervisor_decision.primary_intent,
+            "routing.selected_agents": supervisor_decision.selected_agents,
+            "routing.intent_confidence": supervisor_decision.intent_confidence,
+            "routing.direct_response": supervisor_decision.can_respond_directly,
+        })
 
         # Convert to legacy format for compatibility
         intent_info = {

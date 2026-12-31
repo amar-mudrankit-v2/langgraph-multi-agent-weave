@@ -204,6 +204,20 @@ async def turn_stream(
             current.record(output_messages=[assistant(answer)])
 
 
+def annotate_turn(**attributes: Any) -> None:
+    """
+    Add searchable attributes to the current turn's span, such as the routing
+    decision. Weave stores them as custom attributes, which the Spans and
+    Conversations views can filter on. Lists become comma-separated text;
+    None values are skipped. Does nothing outside a turn.
+    """
+    current = get_current_turn()
+    if current is None:
+        return
+    _stamp(current, **{key: ",".join(map(str, value)) if isinstance(value, (list, tuple)) else value
+                       for key, value in attributes.items()})
+
+
 def record_turn_error(error: BaseException) -> None:
     """Mark the current turn as failed (it may still return an answer)."""
     current = get_current_turn()

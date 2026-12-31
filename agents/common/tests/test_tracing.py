@@ -269,3 +269,23 @@ async def test_streamed_turn_with_an_error_update_is_marked_failed(spans):
         answer_of=lambda u: None, error_of=lambda u: u.get("error"))]
     assert spans()["invoke_agent supervisor"].status.status_code == trace.StatusCode.ERROR
 
+
+def test_turn_annotations_are_stored_on_the_turn_span(spans):
+    with tracing.turn("sess-12", "Where is ORD-1?", agent_name="supervisor"):
+        tracing.annotate_turn(**{
+            "routing.selected_agents": ["order_management", "product_recommendation"],
+            "routing.intent_confidence": 0.93,
+            "routing.direct_response": False,
+            "routing.unset": None,
+        })
+    attributes = spans()["invoke_agent supervisor"].attributes
+    assert attributes["routing.selected_agents"] == "order_management,product_recommendation"
+    assert attributes["routing.intent_confidence"] == 0.93
+    assert attributes["routing.direct_response"] is False
+    assert "routing.unset" not in attributes
+
+
+def test_turn_annotations_outside_a_turn_do_nothing(spans):
+    tracing.annotate_turn(**{"routing.selected_agents": ["order_management"]})
+    assert spans() == {}
+
