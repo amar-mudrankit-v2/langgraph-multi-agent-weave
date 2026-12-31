@@ -342,7 +342,9 @@ class WeaveTracer(BaseCallbackHandler):
         if message is not None:
             meta = getattr(message, "response_metadata", None) or {}
             finish = meta.get("finish_reason")
+            reasoning = (getattr(message, "additional_kwargs", None) or {}).get("reasoning_content")
             llm.record(
+                reasoning=reasoning if isinstance(reasoning, str) and reasoning else None,
                 output_messages=[_to_weave_message(message)],
                 usage=_usage(message),
                 response_id=meta.get("id") or getattr(message, "id", None) or "",

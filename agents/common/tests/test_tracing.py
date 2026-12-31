@@ -7,6 +7,7 @@ only link between the two halves is the HTTP headers.
 """
 
 import contextvars
+import json
 
 import pytest
 from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
@@ -288,4 +289,15 @@ def test_turn_annotations_are_stored_on_the_turn_span(spans):
 def test_turn_annotations_outside_a_turn_do_nothing(spans):
     tracing.annotate_turn(**{"routing.selected_agents": ["order_management"]})
     assert spans() == {}
+
+
+def test_model_reasoning_is_recorded(spans):
+    message = AIMessage(content="Route to order_management.",
+                        additional_kwargs={"reasoning_content": "The customer asks about an order."})
+    with tracing.turn("sess-13", "Where is ORD-1?", agent_name="supervisor"):
+        fake_model(message).invoke("Where is ORD-1?", config={"callbacks": tracing.callbacks()})
+    chat_span = next(s for n, s in spans().items() if n.startswith("chat"))
+    output = json.loads(chat_span.attributes["gen_ai.output.messages"])
+    parts = [part for message in output for part in message.get("parts", [])]
+    assert {"type": "reasoning", "content": "The customer asks about an order."} in parts
 
