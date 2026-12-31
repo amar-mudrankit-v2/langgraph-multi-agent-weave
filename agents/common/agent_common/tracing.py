@@ -49,6 +49,7 @@ from weave.conversation import (  # noqa: E402
     ToolCallResponsePart,
     Turn,
     Usage,
+    get_current_conversation,
     get_current_turn,
 )
 
@@ -235,6 +236,13 @@ def _start(span: LLM | Tool, name: str) -> None:
     """
     span._parent_otel_context = otel_context.get_current()
     span._start_otel_span(name, set_current=False)
+    # Name the agent that made the call. Without it Weave credits every
+    # model and tool call in the trace to the root agent, the supervisor,
+    # even those made inside a sub-agent's own service.
+    conversation = get_current_conversation()
+    otel_span = getattr(span, "_otel_span", None)
+    if conversation is not None and conversation.agent_name and otel_span is not None:
+        otel_span.set_attribute("gen_ai.agent.name", conversation.agent_name)
 
 
 def _to_weave_message(message: BaseMessage) -> Message:
