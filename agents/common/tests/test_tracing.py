@@ -101,8 +101,18 @@ def test_subagent_calls_nest_under_the_supervisors_span(spans):
     # Same conversation on both sides
     assert chat_span.attributes["gen_ai.conversation.id"] == "sess-1"
     assert tool_span.attributes["gen_ai.conversation.id"] == "sess-1"
+    # Calls made in the sub-agent's service are credited to that agent
+    assert chat_span.attributes["gen_ai.agent.name"] == "order_management"
+    assert tool_span.attributes["gen_ai.agent.name"] == "order_management"
     assert "ORD-1 has shipped." in sub_span.attributes["gen_ai.output.messages"]
     assert headers["traceparent"].split("-")[1] == format(turn_span.context.trace_id, "032x")
+
+
+def test_supervisor_model_call_is_credited_to_the_supervisor(spans):
+    with tracing.turn("sess-10", "Hi", agent_name="supervisor"):
+        fake_model(answer("Hello.")).invoke("Hi", config={"callbacks": tracing.callbacks()})
+    chat_span = next(s for n, s in spans().items() if n.startswith("chat"))
+    assert chat_span.attributes["gen_ai.agent.name"] == "supervisor"
 
 
 def test_model_call_records_usage_and_messages(spans):
