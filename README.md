@@ -62,9 +62,9 @@ You need Python 3.11+ and Docker (or any PostgreSQL 14+ you can reach).
    use). Each customer turn then appears as one trace in the project's
    Agents view, across the services: the supervisor's routing call, each
    sub-agent it calls, and their model and tool calls with token usage. The
-   same setting bills W&B Inference usage to that project. So far the
-   supervisor and the order management agent are traced. Without
-   `WANDB_PROJECT` nothing is traced. To look at spans without W&B, set
+   same setting bills W&B Inference usage to that project. All five agents
+   are traced, through both `/process` and the supervisor's streaming
+   endpoints. Without `WANDB_PROJECT` nothing is traced. To look at spans without W&B, set
    `TRACE_SPANS_FILE=<path>` instead: each service appends its spans to
    that file as JSON lines.
 

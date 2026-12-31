@@ -8,13 +8,14 @@ import os
 from contextlib import asynccontextmanager
 from typing import Dict, Any
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 import uvicorn
 
 from agent import ProductRecommendationAgent
+from agent_common import tracing
 from models import ProductRecommendationRequest, ProductRecommendationResponse
 from database import initialize_database
 
@@ -43,6 +44,7 @@ async def lifespan(app: FastAPI):
         logger.info("Database initialized successfully")
         
         # Initialize agent
+        tracing.init_tracing("product_recommendation")
         agent = ProductRecommendationAgent()
         logger.info("Product Recommendation Agent initialized successfully")
         
@@ -61,7 +63,8 @@ app = FastAPI(
     title="Product Recommendation Agent",
     description="AI-powered product recommendation service for customer support system",
     version="1.0.0",
-    lifespan=lifespan
+    lifespan=lifespan,
+    **tracing.fastapi_options(),
 )
 
 # Add CORS middleware
@@ -93,7 +96,7 @@ async def health_check():
 
 # @app.post("/recommend", response_model=ProductRecommendationResponse)
 @app.post("/recommend")
-async def get_recommendations(request: ProductRecommendationRequest):
+async def get_recommendations(request: ProductRecommendationRequest, http_request: Request):
     """Get product recommendations based on customer query."""
     try:
         if agent is None:
@@ -102,7 +105,9 @@ async def get_recommendations(request: ProductRecommendationRequest):
         logger.info(f"Processing recommendation request: {request.query[:100]}...")
         logger.debug(f"Request: {request}")
         
-        response = await agent.process_request(request)
+        # Continue the supervisor's trace: this agent's spans nest under its call
+        with tracing.continue_trace(http_request.headers, agent_name="product_recommendation", conversation_id=request.session_id or ""):
+            response = await agent.process_request(request)
         print(response)
         
         # logger.info(f"Generated {len(response.recommendations)} recommendations")
