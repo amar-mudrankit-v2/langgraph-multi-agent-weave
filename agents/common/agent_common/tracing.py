@@ -46,6 +46,7 @@ from weave.conversation import (  # noqa: E402
     TextPart,
     Tool,
     ToolCallPart,
+    ToolCallResponsePart,
     Turn,
     Usage,
     get_current_turn,
@@ -128,7 +129,15 @@ def tracing_enabled() -> bool:
 
 @contextmanager
 def turn(conversation_id: str, user_message: str, agent_name: str, model: str = "") -> Iterator[Turn]:
-    """One customer turn: the root of its trace."""
+    """
+    One customer turn: the root of its trace.
+
+    Each request makes its own Conversation object; they all carry the same
+    id (the session id), which is what Weave groups the turns by. A shared
+    object would not help: it keeps per-turn state, and start_turn() ends
+    the previous turn, so two requests in one session at once would close
+    each other's turns.
+    """
     with Conversation(conversation_id=conversation_id, agent_name=agent_name, model=model) as conversation:
         with conversation.start_turn(user_message=user_message) as current:
             yield current
@@ -206,6 +215,9 @@ def _start(span: LLM | Tool, name: str) -> None:
 def _to_weave_message(message: BaseMessage) -> Message:
     role = {"human": "user", "ai": "assistant", "system": "system", "tool": "tool"}.get(message.type, message.type)
     text = message.content if isinstance(message.content, str) else json.dumps(message.content, default=str)
+    if message.type == "tool":
+        # A tool's reply, linked by id to the model's request for it
+        return Message(role=role, parts=[ToolCallResponsePart(id=getattr(message, "tool_call_id", "") or "", response=text)])
     calls = getattr(message, "tool_calls", None) or []
     if not calls:
         return Message(role=role, content=text)

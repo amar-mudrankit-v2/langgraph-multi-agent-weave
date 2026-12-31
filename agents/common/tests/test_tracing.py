@@ -211,3 +211,15 @@ def test_failed_turn_is_marked_as_an_error(spans):
     with tracing.turn("sess-7", "Help", agent_name="supervisor"):
         tracing.record_turn_error(RuntimeError("graph crashed"))
     assert spans()["invoke_agent supervisor"].status.status_code == trace.StatusCode.ERROR
+
+
+def test_tool_reply_is_linked_to_the_models_request():
+    from langchain_core.messages import AIMessage, ToolMessage
+
+    request = tracing._to_weave_message(AIMessage(content="", tool_calls=[{"id": "call-1", "name": "check_shipping_status", "args": {"order_id": "ORD-1"}}]))
+    reply = tracing._to_weave_message(ToolMessage(content="Shipped", tool_call_id="call-1"))
+    assert request.parts[0].type == "tool_call" and request.parts[0].id == "call-1"
+    assert reply.role == "tool"
+    assert reply.parts[0].type == "tool_call_response"
+    assert reply.parts[0].id == "call-1" and reply.parts[0].response == "Shipped"
+
