@@ -6,12 +6,13 @@ import logging
 import os
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 import uvicorn
 
 from agent import TroubleshootingAgent
+from agent_common import tracing
 from models import TroubleshootingRequest, TroubleshootingResponse
 
 # Configure logging
@@ -35,6 +36,7 @@ async def lifespan(app: FastAPI):
     
     try:
         # Initialize agent
+        tracing.init_tracing("troubleshooting")
         agent = TroubleshootingAgent()
         logger.info("Troubleshooting Agent initialized successfully")
         
@@ -53,7 +55,8 @@ app = FastAPI(
     title="Troubleshooting Agent",
     description="AI-powered troubleshooting service for customer support system",
     version="1.0.0",
-    lifespan=lifespan
+    lifespan=lifespan,
+    **tracing.fastapi_options(),
 )
 
 # Add CORS middleware
@@ -84,7 +87,7 @@ async def health_check():
 
 
 @app.post("/troubleshoot", response_model=TroubleshootingResponse)
-async def get_troubleshooting_help(request: TroubleshootingRequest):
+async def get_troubleshooting_help(request: TroubleshootingRequest, http_request: Request):
     """Get troubleshooting help for customer issues."""
     try:
         if agent is None:
@@ -92,7 +95,9 @@ async def get_troubleshooting_help(request: TroubleshootingRequest):
         
         logger.info(f"Processing troubleshooting request: {request.query[:100]}...")
         
-        response = await agent.process_request(request)
+        # Continue the supervisor's trace: this agent's spans nest under its call
+        with tracing.continue_trace(http_request.headers, agent_name="troubleshooting", conversation_id=request.session_id or ""):
+            response = await agent.process_request(request)
         
         logger.info(f"Generated {len(response.solutions)} troubleshooting solutions")
         return response

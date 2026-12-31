@@ -29,6 +29,7 @@ from models import (
 from prompts import PRODUCT_RECOMMENDATION_SYSTEM_PROMPT
 
 from config import config
+from agent_common import tracing
 from agent_common.memory import PostgresCheckpointer
 
 logger = logging.getLogger(__name__)
@@ -106,15 +107,14 @@ class ProductRecommendationAgent:
         Returns:
             Graph configuration dictionary
         """
+        # The Weave tracer reaches every model and tool call made inside the graph
+        graph_config: dict = {"callbacks": tracing.callbacks()}
         if self.checkpointer:
-            return {
-                "configurable": {
-                    "thread_id": session_id,
-                    "checkpoint_ns": "product_recommendation",
-                }
+            graph_config["configurable"] = {
+                "thread_id": session_id,
+                "checkpoint_ns": "product_recommendation",
             }
-        else:
-            return {}
+        return graph_config
 
     def _create_recommendation_tools(self):
         """Create product recommendation tools using @tool decorator."""

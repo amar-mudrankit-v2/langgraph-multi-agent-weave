@@ -7,12 +7,13 @@ import logging
 import os
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 import uvicorn
 
 from agent import PersonalizationAgent
+from agent_common import tracing
 from models import PersonalizationRequest, PersonalizationResponse
 from database import initialize_database
 
@@ -40,6 +41,7 @@ async def lifespan(app: FastAPI):
         logger.info("Database initialized successfully")
 
         # Initialize agent
+        tracing.init_tracing("personalization")
         agent = PersonalizationAgent()
         logger.info("Personalization Agent initialized successfully")
 
@@ -60,6 +62,7 @@ app = FastAPI(
     description="AI-powered personalization service for customer support system",
     version="1.0.0",
     lifespan=lifespan,
+    **tracing.fastapi_options(),
 )
 
 # Add CORS middleware
@@ -90,7 +93,7 @@ async def health_check():
 
 
 @app.post("/personalize", response_model=PersonalizationResponse)
-async def get_personalization(request: PersonalizationRequest):
+async def get_personalization(request: PersonalizationRequest, http_request: Request):
     """Get personalization insights for a customer."""
     try:
         if agent is None:
@@ -100,7 +103,9 @@ async def get_personalization(request: PersonalizationRequest):
             f"Processing personalization request for customer: {request.customer_id}"
         )
 
-        response = await agent.process_request(request)
+        # Continue the supervisor's trace: this agent's spans nest under its call
+        with tracing.continue_trace(http_request.headers, agent_name="personalization", conversation_id=request.session_id or ""):
+            response = await agent.process_request(request)
 
         logger.info(
             f"Generated personalization insights for customer {request.customer_id}"

@@ -223,3 +223,29 @@ def test_tool_reply_is_linked_to_the_models_request():
     assert reply.parts[0].type == "tool_call_response"
     assert reply.parts[0].id == "call-1" and reply.parts[0].response == "Shipped"
 
+
+async def test_streamed_turn_records_the_answer(spans):
+    async def updates():
+        yield {"type": "progress", "answer": None}
+        yield {"type": "progress", "answer": "ORD-1 has shipped."}
+        yield {"type": "done", "answer": None}
+
+    seen = [u async for u in tracing.turn_stream(
+        updates(), conversation_id="sess-8", user_message="Where is ORD-1?", agent_name="supervisor",
+        answer_of=lambda u: u["answer"], error_of=lambda u: None)]
+    assert len(seen) == 3  # every update passes through
+    turn_span = spans()["invoke_agent supervisor"]
+    assert turn_span.attributes["gen_ai.conversation.id"] == "sess-8"
+    assert "ORD-1 has shipped." in turn_span.attributes["gen_ai.output.messages"]
+    assert turn_span.status.status_code != trace.StatusCode.ERROR
+
+
+async def test_streamed_turn_with_an_error_update_is_marked_failed(spans):
+    async def updates():
+        yield {"type": "error", "error": "graph crashed"}
+
+    [u async for u in tracing.turn_stream(
+        updates(), conversation_id="sess-9", user_message="Help", agent_name="supervisor",
+        answer_of=lambda u: None, error_of=lambda u: u.get("error"))]
+    assert spans()["invoke_agent supervisor"].status.status_code == trace.StatusCode.ERROR
+

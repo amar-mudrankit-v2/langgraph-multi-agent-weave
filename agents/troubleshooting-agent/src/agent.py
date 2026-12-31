@@ -30,6 +30,7 @@ from models import (
     TroubleshootingSolution,
 )
 from prompts import TROUBLESHOOTING_SYSTEM_PROMPT
+from agent_common import tracing
 from agent_common.memory import PostgresCheckpointer
 
 from config import config
@@ -115,15 +116,14 @@ class TroubleshootingAgent:
         Returns:
             Graph configuration dictionary
         """
+        # The Weave tracer reaches every model and tool call made inside the graph
+        graph_config: dict = {"callbacks": tracing.callbacks()}
         if self.checkpointer:
-            return {
-                "configurable": {
-                    "thread_id": session_id,
-                    "checkpoint_ns": "troubleshooting",
-                }
+            graph_config["configurable"] = {
+                "thread_id": session_id,
+                "checkpoint_ns": "troubleshooting",
             }
-        else:
-            return {}
+        return graph_config
 
     def _create_troubleshooting_tools(self):
         """Create troubleshooting tools using @tool decorator."""

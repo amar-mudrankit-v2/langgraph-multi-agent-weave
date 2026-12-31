@@ -88,6 +88,24 @@ class AgentNode(str, Enum):
     SYNTHESIZER = "synthesizer"
 
 
+def _streamed_answer(update: dict) -> str | None:
+    """The final answer, from the synthesizer node's progress update."""
+    data = update.get("data")
+    if update.get("type") == "progress" and isinstance(data, dict):
+        for node_update in data.values():
+            if isinstance(node_update, dict) and node_update.get("synthesized_response"):
+                return str(node_update["synthesized_response"])
+    return None
+
+
+def _streamed_error(update: dict) -> str | None:
+    """The error message, from an error update."""
+    if update.get("type") != "error":
+        return None
+    data = update.get("data")
+    return str(data.get("error") if isinstance(data, dict) else data)
+
+
 class SupervisorAgent:
     """Main supervisor agent for coordinating customer support interactions using LangGraph."""
 
@@ -526,6 +544,27 @@ class SupervisorAgent:
             logger.warning(f"Failed to publish WebSocket update: {e}")
 
     async def process_request_stream(self, request: SupervisorRequest):
+        """One streamed customer turn, traced in Weave as one trace."""
+        async for update in self._traced_stream(request, self._process_request_stream(request)):
+            yield update
+
+    async def process_request_stream_tokens(self, request: SupervisorRequest):
+        """One token-streamed customer turn, traced in Weave as one trace."""
+        async for update in self._traced_stream(request, self._process_request_stream_tokens(request)):
+            yield update
+
+    def _traced_stream(self, request: SupervisorRequest, updates):
+        """Wrap a stream of graph updates in a turn; record the answer or the error."""
+        return tracing.turn_stream(
+            updates,
+            conversation_id=request.session_id,
+            user_message=request.customer_message,
+            agent_name="supervisor",
+            answer_of=_streamed_answer,
+            error_of=_streamed_error,
+        )
+
+    async def _process_request_stream(self, request: SupervisorRequest):
         """
         Process a customer support request using the LangGraph with streaming support.
 
@@ -602,7 +641,7 @@ class SupervisorAgent:
             self._publish_websocket_update(request.session_id, error_update)
             yield error_update
 
-    async def process_request_stream_tokens(self, request: SupervisorRequest):
+    async def _process_request_stream_tokens(self, request: SupervisorRequest):
         """
         Process a customer support request with LLM token streaming support.
 

@@ -34,6 +34,7 @@ from models import (
 from prompts import PERSONALIZATION_SYSTEM_PROMPT
 
 from config import config
+from agent_common import tracing
 from agent_common.memory import PostgresCheckpointer
 
 logger = logging.getLogger(__name__)
@@ -122,15 +123,14 @@ class PersonalizationAgent:
         Returns:
             Graph configuration dictionary
         """
+        # The Weave tracer reaches every model and tool call made inside the graph
+        graph_config: dict = {"callbacks": tracing.callbacks()}
         if self.checkpointer:
-            return {
-                "configurable": {
-                    "thread_id": session_id,
-                    "checkpoint_ns": "personalization",
-                }
+            graph_config["configurable"] = {
+                "thread_id": session_id,
+                "checkpoint_ns": "personalization",
             }
-        else:
-            return {}
+        return graph_config
 
     def _create_personalization_tools(self):
         """Create personalization tools using @tool decorator."""

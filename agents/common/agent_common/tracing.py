@@ -28,7 +28,7 @@ import json
 import logging
 import os
 from contextlib import contextmanager
-from typing import Any, Iterator, Mapping, Optional
+from typing import Any, AsyncIterator, Callable, Iterator, Mapping, Optional
 from uuid import UUID
 
 # Weave reports its own errors to Sentry, from import on, unless told not to
@@ -155,6 +155,31 @@ def subagent(name: str, message: str = "") -> Iterator[Optional[SubAgent]]:
         span.input_messages = [Message(role="user", content=message)]
     with span:
         yield span
+
+
+async def turn_stream(
+    updates: AsyncIterator[Any],
+    conversation_id: str,
+    user_message: str,
+    agent_name: str,
+    answer_of: Callable[[Any], Optional[str]],
+    error_of: Callable[[Any], Optional[str]],
+) -> AsyncIterator[Any]:
+    """
+    A streamed turn: pass each update through, inside one turn. answer_of
+    and error_of pick the final answer, or an error, out of an update; the
+    last answer is recorded on the turn, and an error marks it as failed.
+    """
+    with turn(conversation_id, user_message, agent_name=agent_name) as current:
+        answer = None
+        async for update in updates:
+            answer = answer_of(update) or answer
+            error = error_of(update)
+            if error:
+                current.record_error(RuntimeError(error))
+            yield update
+        if answer:
+            current.record(output_messages=[assistant(answer)])
 
 
 def record_turn_error(error: BaseException) -> None:
