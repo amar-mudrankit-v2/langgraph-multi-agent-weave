@@ -168,3 +168,6 @@ frontend/.vite/
 
 # CDK outputs
 cdk-outputs.json
+
+# Local agent logs and PIDs (scripts/run_agents.sh)
+.agent-logs/

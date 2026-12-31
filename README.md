@@ -87,6 +87,30 @@ You need Python 3.11+ and Docker (or any PostgreSQL 14+ you can reach).
      -d '{"customer_message": "Where is order ORD-2024-001?", "session_id": "demo-1", "customer_id": "cust001"}'
    ```
 
+To start all five at once in the background instead (logs in `.agent-logs/`):
+
+```bash
+scripts/run_agents.sh start
+scripts/run_agents.sh stop
+```
+
+**Demo traces.** `scripts/seed_demo_traces.py` sends a fixed set of questions,
+one at a time, so a Weave project always shows the same mix: a two-turn
+conversation, a turn that calls two sub-agents, a direct answer, the streaming
+endpoint, a known misroute, and the known troubleshooting timeout. Each run
+uses new conversation ids, because conversation memory persists in PostgreSQL.
+
+```bash
+WANDB_PROJECT=<entity>/<project> AGENT_VERSION=v1 scripts/run_agents.sh start
+python scripts/seed_demo_traces.py --label v1
+scripts/run_agents.sh stop
+```
+
+Each traced turn also records the supervisor's routing decision as filterable
+attributes (`routing.selected_agents`, `routing.primary_intent`,
+`routing.intent_confidence`, `routing.direct_response`), and each model call
+records the model's reasoning text when the model returns it.
+
 Run the tests (from the repository root, inside the virtual environment):
 
 ```bash
