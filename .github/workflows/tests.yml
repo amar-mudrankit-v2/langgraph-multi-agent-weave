@@ -42,6 +42,9 @@ jobs:
       - name: Personalization agent tests
         working-directory: agents/personalization-agent
         run: python -m pytest -rs
+      - name: Golden dataset tests
+        working-directory: evals
+        run: python -m pytest -rs
       # Integration tests skip themselves when PostgreSQL is unreachable, so
       # fail the job if any were skipped here, where the database must exist.
       - run: |

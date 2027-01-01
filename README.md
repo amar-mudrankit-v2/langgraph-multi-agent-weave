@@ -111,6 +111,9 @@ attributes (`routing.selected_agents`, `routing.primary_intent`,
 `routing.intent_confidence`, `routing.direct_response`), and each model call
 records the model's reasoning text when the model returns it.
 
+**Evaluation.** [`evals/`](evals/README.md) holds the golden dataset: 46 questions with known right
+answers, checked against the seed data and published to Weave as a versioned dataset.
+
 Run the tests (from the repository root, inside the virtual environment):
 
 ```bash
@@ -118,6 +121,7 @@ Run the tests (from the repository root, inside the virtual environment):
 (cd agents/order-management-agent && python -m pytest)
 (cd agents/troubleshooting-agent && python -m pytest)
 (cd agents/personalization-agent && python -m pytest)
+(cd evals && python -m pytest)
 ```
 
 Unit tests need nothing running. Integration tests (marked `integration`) use
