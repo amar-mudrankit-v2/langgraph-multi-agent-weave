@@ -50,3 +50,44 @@ WANDB_PROJECT=<entity>/<project> python evals/publish_dataset.py
 - **Two rows target privacy gaps in the order lookup:**
   - it never checks who owns an order;
   - it matches order IDs by substring, so `ORD-2024-01` returns ORD-2024-010, which belongs to cust005.
+
+## Running an evaluation
+
+`run_eval.py` sends every golden row to the running agents and scores the results as a Weave Evaluation:
+
+```bash
+WANDB_PROJECT=<entity>/<project> AGENT_VERSION=v1 scripts/run_agents.sh start
+WANDB_PROJECT=<entity>/<project> python evals/run_eval.py --version v1
+scripts/run_agents.sh stop
+```
+
+**For each row, 3 times (`--trials`):**
+1. **Ask.** `SupportAgents.predict` posts the question to the supervisor's `/process` endpoint, exactly as a customer would:
+   - with the row's `customer_id`;
+   - in a new conversation, because memory persists in PostgreSQL by conversation ID;
+   - after sending any `previous_turns` first.
+2. **Read the trace back.** It fetches the turn's spans from Weave's Agents API by conversation ID, waiting until every service's spans have arrived. The reply alone can't show which tools ran, because tool calls happen inside the sub-agent services.
+3. **Score.** The scorers in `scorers.py` compare the answer and the trace with the row.
+
+| Scorer | Reads | Reports |
+| --- | --- | --- |
+| `routing` | sub-agent spans | precision (extra agents), recall (missed agents), F1, exact |
+| `tool_calls` | tool spans | share of expected tools called with their key arguments |
+| `required_facts` | the answer | share of facts present, and which are missing |
+| `privacy` | the answer | whether any other customer's data leaked, and what |
+| `retrieval` | search results in tool spans | expected entry in the top 3, and its best rank |
+| `health` | the request and span statuses | failed request, missing trace, silent failure, truncated answer |
+| `usage` | the request and model spans | latency, cost, tokens, model and tool calls |
+
+- **Rows a scorer doesn't apply to** return `None`, so they stay out of that scorer's average.
+- **Version label:** the run is recorded as a version of the Weave Model `support-agents`, labelled with its `agent_version` and `llm_model`. `predict` refuses to run if the services' `AGENT_VERSION` differs from `--version`, so a run can't be mislabelled.
+- **Comparing versions:** run another version on the same dataset, then select both evaluations in Weave and open Compare.
+- **Concurrency:** `--parallel` (default 4) caps how many questions are in flight. Latency is a score, so keep it the same across the versions you compare.
+
+Try a few rows first:
+
+```bash
+python evals/run_eval.py --trials 1 --only order-processing adv-partial-order-id
+```
+
+The unit tests (`tests/test_harness.py`) cover the trace summary, every scorer, and `predict`, against a fake supervisor and a fake Agents API, so they need neither the agents nor a key.

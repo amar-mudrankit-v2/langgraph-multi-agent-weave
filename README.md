@@ -111,8 +111,8 @@ attributes (`routing.selected_agents`, `routing.primary_intent`,
 `routing.intent_confidence`, `routing.direct_response`), and each model call
 records the model's reasoning text when the model returns it.
 
-**Evaluation.** [`evals/`](evals/README.md) holds the golden dataset: 46 questions with known right
-answers, checked against the seed data and published to Weave as a versioned dataset.
+**Evaluation.** [`evals/`](evals/README.md) holds the golden dataset (46 questions with known right
+answers) and `run_eval.py`, which runs it through the agents and scores each answer and its trace as a Weave Evaluation.
 
 Run the tests (from the repository root, inside the virtual environment):
 
