@@ -7,8 +7,8 @@ contain, and a typo in a fact would fail every run.
 
 import ast
 import asyncio
+import importlib.util
 import json
-import sqlite3
 import sys
 from collections import Counter
 from pathlib import Path
@@ -74,22 +74,38 @@ def _order_seed_rows():
     return manager.conn.rows
 
 
-def _sqlite_text(path):
-    connection = sqlite3.connect(path)
-    try:
-        tables = [t for (t,) in connection.execute("select name from sqlite_master where type='table'")]
-        return "\n".join(repr(r) for t in tables for r in connection.execute(f"select * from {t}"))
-    finally:
-        connection.close()
+class _RecordingSQLite:
+    """Stands in for an aiosqlite connection and keeps the inserted rows."""
+
+    def __init__(self):
+        self.rows = []
+
+    async def execute(self, _sql, parameters=()):
+        self.rows.append(tuple(parameters))
+
+    async def commit(self):
+        pass
+
+
+def _sqlite_seed_text(agent_dir):
+    """The rows an agent seeds into its SQLite file. The .db files are built at
+    startup and not committed, so run the seeding against a recorder instead."""
+    spec = importlib.util.spec_from_file_location(
+        f"{agent_dir.replace('-', '_')}_database", AGENTS_DIR / agent_dir / "src/database.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    db = _RecordingSQLite()
+    asyncio.run(module.populate_test_data(db))
+    return "\n".join(repr(r) for r in db.rows)
 
 
 ORDER_ROWS = _order_seed_rows()
 SOURCES = {
     "order_management": "\n".join(repr(r) for r in ORDER_ROWS),
-    "product_recommendation": _sqlite_text(AGENTS_DIR / "product-recommendation-agent/src/product_recommendation.db")
+    "product_recommendation": _sqlite_seed_text("product-recommendation-agent")
     # customer reviews are simulated in the agent's tools module
     + (AGENTS_DIR / "product-recommendation-agent/src/tools.py").read_text(),
-    "personalization": _sqlite_text(AGENTS_DIR / "personalization-agent/src/personalization.db")
+    "personalization": _sqlite_seed_text("personalization-agent")
     + (KB_DIR / "personalization/browse_history.txt").read_text(),
     "troubleshooting": (KB_DIR / "troubleshooting/faq/faq.txt").read_text()
     + (KB_DIR / "troubleshooting/ts/ts_guide.txt").read_text(),
@@ -230,3 +246,9 @@ def test_weave_rows_keep_every_column():
     row = dataset.as_weave_rows(ROWS)[0]
     assert set(row) == {f for f in dataset.GoldenRow.__dataclass_fields__}
     assert all(isinstance(f, list) for f in row["required_facts"])
+
+
+def test_seed_data_was_captured():
+    # Guards the grounding tests: an empty source would make them meaningless
+    assert len(ORDER_ROWS) == 5 + 10 + 12  # customers, inventory, orders
+    assert all(len(text) > 1000 for text in SOURCES.values())
