@@ -133,3 +133,29 @@ def test_no_agent_builds_a_model_itself():
         assert "create_chat_model(config)" in text, agent_file
         for client in ("ChatBedrockConverse(", "ChatOpenAI(", "ChatAnthropic("):
             assert client not in text, f"{agent_file} builds {client}"
+
+
+def test_reasoning_text_is_kept(env):
+    # gpt-oss on W&B Inference returns its reasoning in a field ChatOpenAI drops
+    env.setenv("WANDB_API_KEY", "wb-key")
+    llm = create_chat_model(agent_config())
+    response = {
+        "id": "chatcmpl-1", "object": "chat.completion", "created": 0, "model": "openai/gpt-oss-120b",
+        "choices": [{"index": 0, "finish_reason": "stop",
+                     "message": {"role": "assistant", "content": "Four", "reasoning": "2 + 2 is 4."}}],
+        "usage": {"prompt_tokens": 10, "completion_tokens": 5, "total_tokens": 15},
+    }
+    message = llm._create_chat_result(response).generations[0].message
+    assert message.content == "Four"
+    assert message.additional_kwargs["reasoning_content"] == "2 + 2 is 4."
+
+
+def test_no_reasoning_field_adds_nothing(env):
+    env.setenv("WANDB_API_KEY", "wb-key")
+    llm = create_chat_model(agent_config())
+    response = {
+        "id": "chatcmpl-2", "object": "chat.completion", "created": 0, "model": "gpt-4.1-mini",
+        "choices": [{"index": 0, "finish_reason": "stop", "message": {"role": "assistant", "content": "Hi"}}],
+    }
+    assert "reasoning_content" not in llm._create_chat_result(response).generations[0].message.additional_kwargs
+

@@ -29,6 +29,8 @@ Each agent keeps its own temperature and token limit in its config
 
 import logging
 import os
+from functools import lru_cache
+from typing import Any
 
 from langchain_core.language_models.chat_models import BaseChatModel
 
@@ -63,6 +65,45 @@ def _api_key(provider_variable: str, provider: str) -> str:
     return key
 
 
+def _field(obj: Any, name: str) -> Any:
+    """A field of a dict or an OpenAI response object, extra fields included."""
+    if obj is None:
+        return None
+    if isinstance(obj, dict):
+        return obj.get(name)
+    value = getattr(obj, name, None)
+    if value is None:
+        value = (getattr(obj, "model_extra", None) or {}).get(name)
+    return value
+
+
+@lru_cache(maxsize=1)
+def _chat_openai_with_reasoning() -> type:
+    """
+    ChatOpenAI that keeps the model's reasoning text.
+
+    Reasoning models served through OpenAI-compatible APIs (gpt-oss on W&B
+    Inference, vLLM, OpenRouter) return their reasoning in a non-standard
+    `reasoning` or `reasoning_content` field, which ChatOpenAI drops. This
+    copies it to the message's additional_kwargs["reasoning_content"], where
+    the Weave tracer records it. Streaming chunks are not covered.
+    """
+    from langchain_core.messages import AIMessage
+    from langchain_openai import ChatOpenAI
+
+    class ChatOpenAIWithReasoning(ChatOpenAI):
+        def _create_chat_result(self, response: Any, generation_info: dict | None = None) -> Any:
+            result = super()._create_chat_result(response, generation_info)
+            for generation, choice in zip(result.generations, _field(response, "choices") or []):
+                message = _field(choice, "message")
+                reasoning = _field(message, "reasoning") or _field(message, "reasoning_content")
+                if isinstance(reasoning, str) and reasoning and isinstance(generation.message, AIMessage):
+                    generation.message.additional_kwargs["reasoning_content"] = reasoning
+            return result
+
+    return ChatOpenAIWithReasoning
+
+
 def create_chat_model(config) -> BaseChatModel:
     """
     Build the chat model for the configured provider.
@@ -80,8 +121,6 @@ def create_chat_model(config) -> BaseChatModel:
     }
 
     if provider in ("wandb", "openai"):
-        from langchain_openai import ChatOpenAI
-
         model = os.getenv("LLM_MODEL") or DEFAULT_MODELS[provider]
         kwargs = dict(common, model=model)
         if provider == "wandb":
@@ -94,7 +133,7 @@ def create_chat_model(config) -> BaseChatModel:
             kwargs["api_key"] = _api_key("OPENAI_API_KEY", provider)
             if os.getenv("LLM_BASE_URL"):
                 kwargs["base_url"] = os.environ["LLM_BASE_URL"]
-        llm = ChatOpenAI(**kwargs)
+        llm = _chat_openai_with_reasoning()(**kwargs)
 
     elif provider == "anthropic":
         from langchain_anthropic import ChatAnthropic

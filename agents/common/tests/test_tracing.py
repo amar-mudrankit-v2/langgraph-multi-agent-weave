@@ -7,6 +7,7 @@ only link between the two halves is the HTTP headers.
 """
 
 import contextvars
+import json
 
 import pytest
 from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
@@ -104,8 +105,18 @@ def test_subagent_calls_nest_under_the_supervisors_span(spans):
     # Calls made in the sub-agent's service are credited to that agent
     assert chat_span.attributes["gen_ai.agent.name"] == "order_management"
     assert tool_span.attributes["gen_ai.agent.name"] == "order_management"
+    # Every span carries the system's version, so versions can be compared
+    assert {s.attributes["gen_ai.agent.version"] for s in by_name.values()} == {"v1"}
     assert "ORD-1 has shipped." in sub_span.attributes["gen_ai.output.messages"]
     assert headers["traceparent"].split("-")[1] == format(turn_span.context.trace_id, "032x")
+
+
+def test_agent_version_comes_from_the_environment(spans, monkeypatch):
+    monkeypatch.setenv("AGENT_VERSION", "v2")
+    with tracing.turn("sess-11", "Hi", agent_name="supervisor"):
+        with tracing.subagent("order_management", message="Hi"):
+            fake_model(answer("Hello.")).invoke("Hi", config={"callbacks": tracing.callbacks()})
+    assert {s.attributes["gen_ai.agent.version"] for s in spans().values()} == {"v2"}
 
 
 def test_supervisor_model_call_is_credited_to_the_supervisor(spans):
@@ -217,6 +228,40 @@ def test_tracing_is_off_without_a_project(monkeypatch):
     assert in_another_process(lambda: tracing.outgoing_headers("sess-5")) == {"x-conversation-id": "sess-5"}
 
 
+def fake_weave_init(monkeypatch, failures):
+    """Replace weave.init with one that fails `failures` times, then succeeds."""
+    import weave
+
+    calls = []
+
+    def init(project, settings=None):
+        calls.append(project)
+        if len(calls) <= failures:
+            raise RuntimeError("Duplicate entry for project")
+
+    monkeypatch.setattr(weave, "init", init)
+    monkeypatch.setattr(tracing, "INIT_RETRY_SECONDS", 0)
+    monkeypatch.setattr(tracing, "_enabled", False)
+    monkeypatch.setenv("WANDB_PROJECT", "team/demo")
+    monkeypatch.delenv("TRACE_SPANS_FILE", raising=False)
+    return calls
+
+
+def test_weave_start_is_retried(monkeypatch):
+    # Services starting together race to create a new project
+    calls = fake_weave_init(monkeypatch, failures=2)
+    assert tracing.init_tracing("order_management") is True
+    assert len(calls) == 3
+    assert tracing.tracing_enabled()
+
+
+def test_weave_failing_to_start_does_not_stop_the_agent(monkeypatch):
+    calls = fake_weave_init(monkeypatch, failures=99)
+    assert tracing.init_tracing("order_management") is False  # no exception
+    assert len(calls) == tracing.INIT_ATTEMPTS
+    assert tracing.callbacks() == []
+
+
 def test_failed_turn_is_marked_as_an_error(spans):
     with tracing.turn("sess-7", "Help", agent_name="supervisor"):
         tracing.record_turn_error(RuntimeError("graph crashed"))
@@ -258,4 +303,35 @@ async def test_streamed_turn_with_an_error_update_is_marked_failed(spans):
         updates(), conversation_id="sess-9", user_message="Help", agent_name="supervisor",
         answer_of=lambda u: None, error_of=lambda u: u.get("error"))]
     assert spans()["invoke_agent supervisor"].status.status_code == trace.StatusCode.ERROR
+
+
+def test_turn_annotations_are_stored_on_the_turn_span(spans):
+    with tracing.turn("sess-12", "Where is ORD-1?", agent_name="supervisor"):
+        tracing.annotate_turn(**{
+            "routing.selected_agents": ["order_management", "product_recommendation"],
+            "routing.intent_confidence": 0.93,
+            "routing.direct_response": False,
+            "routing.unset": None,
+        })
+    attributes = spans()["invoke_agent supervisor"].attributes
+    assert attributes["routing.selected_agents"] == "order_management,product_recommendation"
+    assert attributes["routing.intent_confidence"] == 0.93
+    assert attributes["routing.direct_response"] is False
+    assert "routing.unset" not in attributes
+
+
+def test_turn_annotations_outside_a_turn_do_nothing(spans):
+    tracing.annotate_turn(**{"routing.selected_agents": ["order_management"]})
+    assert spans() == {}
+
+
+def test_model_reasoning_is_recorded(spans):
+    message = AIMessage(content="Route to order_management.",
+                        additional_kwargs={"reasoning_content": "The customer asks about an order."})
+    with tracing.turn("sess-13", "Where is ORD-1?", agent_name="supervisor"):
+        fake_model(message).invoke("Where is ORD-1?", config={"callbacks": tracing.callbacks()})
+    chat_span = next(s for n, s in spans().items() if n.startswith("chat"))
+    output = json.loads(chat_span.attributes["gen_ai.output.messages"])
+    parts = [part for message in output for part in message.get("parts", [])]
+    assert {"type": "reasoning", "content": "The customer asks about an order."} in parts
 

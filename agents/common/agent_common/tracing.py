@@ -27,6 +27,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import time
 from contextlib import contextmanager
 from typing import Any, AsyncIterator, Callable, Iterator, Mapping, Optional
 from uuid import UUID
@@ -56,6 +57,8 @@ from weave.conversation import (  # noqa: E402
 logger = logging.getLogger(__name__)
 
 CONVERSATION_HEADER = "x-conversation-id"
+INIT_ATTEMPTS = 3
+INIT_RETRY_SECONDS = 2.0
 
 _enabled = False
 
@@ -63,6 +66,25 @@ _enabled = False
 def weave_project() -> Optional[str]:
     """The W&B `entity/project` traces go to; the same setting bills W&B Inference."""
     return (os.getenv("WANDB_PROJECT") or "").strip() or None
+
+
+def agent_version() -> str:
+    """
+    The version of the agent system, stamped on every span (AGENT_VERSION,
+    default v1). Weave's Agents view lists versions per agent, so v1, v2 and
+    v3 of the same agents can be compared side by side.
+    """
+    return (os.getenv("AGENT_VERSION") or "").strip() or "v1"
+
+
+def _stamp(span: Any, **attributes: Any) -> None:
+    """Set attributes on a Weave span's OpenTelemetry span, if it has one."""
+    otel_span = getattr(span, "_otel_span", None)
+    if otel_span is None:
+        return
+    for key, value in attributes.items():
+        if value is not None and value != "":
+            otel_span.set_attribute(key, value)
 
 
 def init_tracing(service: str) -> bool:
@@ -80,12 +102,25 @@ def init_tracing(service: str) -> bool:
         return False
     import weave
 
-    # Our spans come from WeaveTracer; Weave's automatic LangChain and OpenAI
-    # patches would record every call a second time, in the Traces tab
-    weave.init(project, settings={"implicitly_patch_integrations": False})
-    _enabled = True
-    logger.info("Weave tracing on for %s, project %s", service, project)
-    return True
+    # Tracing must never stop an agent from starting. Retries cover services
+    # starting together: they all try to create a new project at once, and
+    # W&B rejects all but one with a duplicate-name error.
+    for attempt in range(1, INIT_ATTEMPTS + 1):
+        try:
+            # Our spans come from WeaveTracer; Weave's automatic LangChain and
+            # OpenAI patches would record every call a second time
+            weave.init(project, settings={"implicitly_patch_integrations": False})
+        except Exception as error:
+            if attempt == INIT_ATTEMPTS:
+                logger.error("Weave tracing OFF for %s: could not start Weave for %s: %s", service, project, error)
+                return False
+            logger.warning("Starting Weave for %s failed (attempt %d), retrying: %s", service, attempt, error)
+            time.sleep(INIT_RETRY_SECONDS * attempt)
+            continue
+        _enabled = True
+        logger.info("Weave tracing on for %s, project %s", service, project)
+        return True
+    return False
 
 
 def _write_spans_to(path: str) -> None:
@@ -141,6 +176,7 @@ def turn(conversation_id: str, user_message: str, agent_name: str, model: str = 
     """
     with Conversation(conversation_id=conversation_id, agent_name=agent_name, model=model) as conversation:
         with conversation.start_turn(user_message=user_message) as current:
+            _stamp(current, **{"gen_ai.agent.version": agent_version()})
             yield current
 
 
@@ -155,6 +191,7 @@ def subagent(name: str, message: str = "") -> Iterator[Optional[SubAgent]]:
     if message:
         span.input_messages = [Message(role="user", content=message)]
     with span:
+        _stamp(span, **{"gen_ai.agent.version": agent_version()})
         yield span
 
 
@@ -181,6 +218,20 @@ async def turn_stream(
             yield update
         if answer:
             current.record(output_messages=[assistant(answer)])
+
+
+def annotate_turn(**attributes: Any) -> None:
+    """
+    Add searchable attributes to the current turn's span, such as the routing
+    decision. Weave stores them as custom attributes, which the Spans and
+    Conversations views can filter on. Lists become comma-separated text;
+    None values are skipped. Does nothing outside a turn.
+    """
+    current = get_current_turn()
+    if current is None:
+        return
+    _stamp(current, **{key: ",".join(map(str, value)) if isinstance(value, (list, tuple)) else value
+                       for key, value in attributes.items()})
 
 
 def record_turn_error(error: BaseException) -> None:
@@ -240,9 +291,10 @@ def _start(span: LLM | Tool, name: str) -> None:
     # model and tool call in the trace to the root agent, the supervisor,
     # even those made inside a sub-agent's own service.
     conversation = get_current_conversation()
-    otel_span = getattr(span, "_otel_span", None)
-    if conversation is not None and conversation.agent_name and otel_span is not None:
-        otel_span.set_attribute("gen_ai.agent.name", conversation.agent_name)
+    _stamp(span, **{
+        "gen_ai.agent.name": conversation.agent_name if conversation is not None else None,
+        "gen_ai.agent.version": agent_version(),
+    })
 
 
 def _to_weave_message(message: BaseMessage) -> Message:
@@ -306,7 +358,9 @@ class WeaveTracer(BaseCallbackHandler):
         if message is not None:
             meta = getattr(message, "response_metadata", None) or {}
             finish = meta.get("finish_reason")
+            reasoning = (getattr(message, "additional_kwargs", None) or {}).get("reasoning_content")
             llm.record(
+                reasoning=reasoning if isinstance(reasoning, str) and reasoning else None,
                 output_messages=[_to_weave_message(message)],
                 usage=_usage(message),
                 response_id=meta.get("id") or getattr(message, "id", None) or "",
