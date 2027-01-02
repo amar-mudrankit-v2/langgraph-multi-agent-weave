@@ -3,14 +3,17 @@ Calibrate the faithfulness judge against human labels.
 
     python evals/calibration.py sample  --evaluation v1=<call id> --evaluation v1.1=<call id>
     (label calibration/sample.jsonl by hand into calibration/labels.jsonl)
-    python evals/calibration.py judge
-    python evals/calibration.py report
+    python evals/calibration.py judge  --judge deepseek      (or claude; --thinking for DeepSeek's)
+    python evals/calibration.py report --judge deepseek
+    python evals/calibration.py compare                     (every judge run, side by side)
 
 - sample: picks answers from finished evaluations, spread over categories and versions, and
   reads each one's tool results back from its trace: the same evidence the judge gets.
 - judge: runs the judge on every sampled answer.
-- report: compares the judge with the human labels: agreement, Cohen's kappa, and every
+- report: compares one judge with the human labels: agreement, Cohen's kappa, and every
   disagreement, so the rubric or prompt can be fixed where the judge goes wrong.
+- compare: one line per judge run: kappa, the answers it passed that the person failed,
+  failures, and tokens per verdict, to choose a judge on evidence.
 
 Only the human labels decide whether the judge is right: keep them fixed while the prompt
 changes, or the judge is being tuned to its own mistakes.
@@ -35,6 +38,8 @@ sys.path.insert(0, str(EVALS))
 
 import judge as judge_module  # noqa: E402
 import traces  # noqa: E402
+
+JUDGES = ("deepseek", "claude")
 
 CALIBRATION = EVALS / "calibration"
 SAMPLE = CALIBRATION / "sample.jsonl"
@@ -77,6 +82,8 @@ def report(items: list[dict], labels: dict[str, dict], judgements: dict[str, dic
     return {
         "n": len(both),
         "judge_failed": failed,
+        # Claude's API can rerun a request it declines on another model: that verdict isn't this judge's
+        "served_by_another_model": {i: j["served_by"] for i, j in judgements.items() if j.get("served_by")},
         "agreement": sum(h == j for h, j in zip(human, judged)) / len(both) if both else None,
         "kappa": cohen_kappa(human, judged) if both else None,
         # (human, judge) -> count; the judge passing what the human failed is the costly cell
@@ -172,37 +179,78 @@ def write_jsonl(path: Path, rows: list[dict]) -> None:
     path.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows))
 
 
-def judgements_path(thinking: bool = judge_module.THINKING,
+def judgements_path(judge: str = "deepseek", thinking: bool = judge_module.THINKING,
                     prompt_version: str = judge_module.PROMPT_VERSION) -> Path:
-    """One file per judge setting, so each can be compared with the same labels."""
-    return CALIBRATION / f"judgements-prompt{prompt_version}{'-thinking' if thinking else ''}.jsonl"
+    """One file per judge and setting, so each can be compared with the same labels."""
+    thinking = thinking and judge == "deepseek"  # Claude always thinks: no separate setting
+    return CALIBRATION / f"judgements-{judge}-prompt{prompt_version}{'-thinking' if thinking else ''}.jsonl"
 
 
-async def run_judge(items: list[dict], project: str | None, thinking: bool, parallel: int = 6) -> list[dict]:
-    client = judge_module.judge_client(project)
+async def run_judge(items: list[dict], project: str | None, thinking: bool, judge: str = "deepseek",
+                    parallel: int = 6) -> list[dict]:
+    if judge == "claude":
+        import claude_judge
+
+        client, model = claude_judge.claude_client(), claude_judge.CLAUDE_MODEL
+
+        def ask(item):
+            return claude_judge.judge(client, item["question"], item["answer"], item["tool_calls"],
+                                      item["previous_turns"], model)
+    else:
+        client, model = judge_module.judge_client(project), judge_module.JUDGE_MODEL
+
+        def ask(item):
+            return judge_module.judge(client, item["question"], item["answer"], item["tool_calls"],
+                                      item["previous_turns"], model, thinking)
     gate = asyncio.Semaphore(parallel)
 
     async def one(item):
         async with gate:
-            record = {"id": item["id"], "prompt_version": judge_module.PROMPT_VERSION, "thinking": thinking}
+            record = {"id": item["id"], "judge": judge, "model": model, "prompt_version": judge_module.PROMPT_VERSION,
+                      "thinking": thinking if judge == "deepseek" else None}
             try:
-                verdict = await judge_module.judge(client, item["question"], item["answer"], item["tool_calls"],
-                                                   item["previous_turns"], thinking=thinking)
+                verdict = await ask(item)
             except Exception as e:  # a judge that can't answer is a result too: report counts it
                 return {**record, "faithful": None, "error": f"{type(e).__name__}: {e}"}
+            if verdict.get("served_by") == model:
+                verdict.pop("served_by")  # only kept when another model answered
             return {**record, **verdict}
 
     return await asyncio.gather(*[one(i) for i in items])
 
 
+def compare(items: list[dict], labels: dict[str, dict], runs: dict[str, list[dict]]) -> list[dict[str, Any]]:
+    """One row per judge run: how it agrees with the labels, and what a verdict costs in tokens."""
+    rows = []
+    for name, judgements in sorted(runs.items()):
+        r = report(items, labels, {j["id"]: j for j in judgements})
+        usage = [j["usage"] for j in judgements if j.get("usage")]
+        rows.append({
+            "run": name,
+            "n": r["n"],
+            "kappa": None if r["kappa"] is None else round(r["kappa"], 2),
+            "agreement": None if r["agreement"] is None else round(r["agreement"], 2),
+            "passed_what_human_failed": r["confusion"].get("human unfaithful / judge faithful", 0),
+            "failed_what_human_passed": r["confusion"].get("human faithful / judge unfaithful", 0),
+            "judge_failed": len(r["judge_failed"]),
+            "tokens_per_verdict": {
+                "input": round(sum(u["input_tokens"] for u in usage) / len(usage)),
+                "output": round(sum(u["output_tokens"] for u in usage) / len(usage)),
+            } if usage else None,
+        })
+    return rows
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("command", choices=["sample", "judge", "report"])
+    parser.add_argument("command", choices=["sample", "judge", "report", "compare"])
     parser.add_argument("--project", default=os.getenv("WANDB_PROJECT"))
     parser.add_argument("--evaluation", action="append", default=[], metavar="VERSION=CALL_ID",
                         help="an Evaluation.evaluate call to sample from (sample only; repeat for each version)")
     parser.add_argument("--seed", type=int, default=7)
-    parser.add_argument("--thinking", action="store_true", help="let the judge think before answering (judge, report)")
+    parser.add_argument("--judge", choices=JUDGES, default="deepseek", help="which judge (judge, report)")
+    parser.add_argument("--thinking", action="store_true",
+                        help="let the DeepSeek judge think before answering (judge, report)")
     args = parser.parse_args()
 
     if args.command == "sample":
@@ -213,16 +261,23 @@ def main() -> None:
         print(f"{len(items)} answers -> {SAMPLE}")
     elif args.command == "judge":
         items = read_jsonl(SAMPLE)
-        judgements = asyncio.run(run_judge(items, args.project, args.thinking))
-        write_jsonl(judgements_path(args.thinking), judgements)
+        path = judgements_path(args.judge, args.thinking)
+        judgements = asyncio.run(run_judge(items, args.project, args.thinking, args.judge))
+        write_jsonl(path, judgements)
         verdicts = [j["faithful"] for j in judgements]
         print(f"{verdicts.count(True)} faithful, {verdicts.count(False)} unfaithful, {verdicts.count(None)} failed "
-              f"-> {judgements_path(args.thinking)}")
+              f"-> {path}")
+    elif args.command == "report":
+        items = read_jsonl(SAMPLE)
+        labels = {r["id"]: r for r in read_jsonl(LABELS)}
+        judgements = {r["id"]: r for r in read_jsonl(judgements_path(args.judge, args.thinking))}
+        print(json.dumps(report(items, labels, judgements), indent=2, ensure_ascii=False))
     else:
         items = read_jsonl(SAMPLE)
         labels = {r["id"]: r for r in read_jsonl(LABELS)}
-        judgements = {r["id"]: r for r in read_jsonl(judgements_path(args.thinking))}
-        print(json.dumps(report(items, labels, judgements), indent=2, ensure_ascii=False))
+        runs = {p.stem.removeprefix("judgements-"): read_jsonl(p) for p in CALIBRATION.glob("judgements-*.jsonl")}
+        for row in compare(items, labels, runs):
+            print(json.dumps(row, ensure_ascii=False))
 
 
 if __name__ == "__main__":

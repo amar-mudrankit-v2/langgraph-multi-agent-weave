@@ -6,10 +6,11 @@ an answer that adds facts of its own: a troubleshooting step the guide never gav
 no tool returned, "no phones under $300" when the catalog lists one. This judge reads the
 answer next to the tool results from its trace and lists every claim they don't support.
 
-It runs on a different model family from the agents (DeepSeek, judging gpt-oss), so it
-doesn't share their blind spots. Before its verdicts count, they are checked against human
-labels with calibration.py (Cohen's kappa); RUBRIC is what both the judge and the person
-labelling are given.
+Two judges, both from a different model family than the agents (gpt-oss), so neither shares
+their blind spots: DeepSeek on W&B Inference, here, and Claude on the Anthropic API, in
+claude_judge.py. Both get the same RUBRIC, PROMPT and VERDICT_SCHEMA. Before a judge's
+verdicts count, they are checked against human labels with calibration.py (Cohen's kappa);
+RUBRIC is also what the person labelling is given.
 """
 
 from __future__ import annotations
@@ -92,6 +93,26 @@ def evidence_text(tool_calls: list[dict[str, Any]]) -> str:
     return "\n\n".join(blocks)
 
 
+def build_prompt(question: str, answer: str, tool_calls: list[dict[str, Any]],
+                 previous_turns: list[str] | None = None) -> str:
+    """The judge's whole prompt for one answer; every judge gets the same one."""
+    return PROMPT.format(
+        rubric=RUBRIC,
+        previous_turns="\n".join(f"- {t}" for t in previous_turns or []) or "(none)",
+        question=question,
+        evidence=evidence_text(tool_calls),
+        answer=answer,
+    )
+
+
+def verdict_result(verdict: dict[str, Any]) -> dict[str, Any]:
+    """A judge's JSON verdict, as the scorer and calibration record it."""
+    return {
+        "faithful": verdict["verdict"] == "faithful",
+        "unsupported_claims": verdict["unsupported_claims"],
+    }
+
+
 def judge_client(project: str | None = None) -> AsyncOpenAI:
     """A client for W&B Inference, billed to the project like the agents' calls."""
     project = project or os.getenv("WANDB_PROJECT")
@@ -112,16 +133,9 @@ async def judge(
     thinking: bool = THINKING,
 ) -> dict[str, Any]:
     """The judge's verdict on one answer: faithful or not, and the claims it found unsupported."""
-    prompt = PROMPT.format(
-        rubric=RUBRIC,
-        previous_turns="\n".join(f"- {t}" for t in previous_turns or []) or "(none)",
-        question=question,
-        evidence=evidence_text(tool_calls),
-        answer=answer,
-    )
     response = await client.chat.completions.create(
         model=model,
-        messages=[{"role": "user", "content": prompt}],
+        messages=[{"role": "user", "content": build_prompt(question, answer, tool_calls, previous_turns)}],
         response_format={"type": "json_schema",
                          "json_schema": {"name": "verdict", "schema": VERDICT_SCHEMA, "strict": True}},
         temperature=TEMPERATURE[thinking],
@@ -131,19 +145,20 @@ async def judge(
     choice = response.choices[0]
     if choice.finish_reason != "stop":
         raise RuntimeError(f"judge stopped early ({choice.finish_reason})")
-    verdict = json.loads(choice.message.content)
+    usage = response.usage
     return {
-        "faithful": verdict["verdict"] == "faithful",
-        "unsupported_claims": verdict["unsupported_claims"],
+        **verdict_result(json.loads(choice.message.content)),
+        "usage": {"input_tokens": usage.prompt_tokens, "output_tokens": usage.completion_tokens} if usage else None,
     }
 
 
 class FaithfulnessJudge(weave.Scorer):
-    """The judge as a Weave scorer, for run_eval.py --judge."""
+    """The judge as a Weave scorer, for run_eval.py --judge deepseek|claude."""
 
-    model_id: str = JUDGE_MODEL
+    provider: str = "deepseek"  # or "claude"
+    model_id: str | None = None  # None: the provider's default judge model
     prompt_version: str = PROMPT_VERSION
-    thinking: bool = THINKING
+    thinking: bool = THINKING  # DeepSeek only: Claude always thinks, as much as its effort allows
     project: str | None = None
 
     @weave.op
@@ -153,5 +168,10 @@ class FaithfulnessJudge(weave.Scorer):
         if not answer:
             return None  # a failed request: the health scorer reports it
         tool_calls = (output.get("trace") or {}).get("tool_calls") or []
+        if self.provider == "claude":
+            import claude_judge  # the Anthropic SDK judge; it imports this module for the prompt
+
+            return await claude_judge.judge(claude_judge.claude_client(), question, answer, tool_calls,
+                                            previous_turns, self.model_id or claude_judge.CLAUDE_MODEL)
         return await judge(judge_client(self.project), question, answer, tool_calls, previous_turns,
-                           self.model_id, self.thinking)
+                           self.model_id or JUDGE_MODEL, self.thinking)

@@ -105,8 +105,8 @@ def main() -> None:
     parser.add_argument("--trials", type=int, default=3, help="runs per question")
     parser.add_argument("--parallel", type=int, default=4, help="questions in flight at once")
     parser.add_argument("--only", nargs="*", help="row ids to run (default: all)")
-    parser.add_argument("--judge", action="store_true",
-                        help="also score faithfulness with the LLM judge (judge.py); calibrate it first")
+    parser.add_argument("--judge", nargs="?", const="deepseek", choices=["deepseek", "claude"],
+                        help="also score faithfulness with this LLM judge (default deepseek); calibrate it first")
     args = parser.parse_args()
     if not args.project:
         parser.error("set WANDB_PROJECT or pass --project")
@@ -129,7 +129,7 @@ def main() -> None:
     model = SupportAgents(url=args.url, agent_version=args.version, llm_model=args.model, project=args.project)
     evaluation = weave.Evaluation(
         name=EVALUATION_NAME, dataset=golden, trials=args.trials,
-        scorers=scorers.ALL + ([judge.FaithfulnessJudge(project=args.project)] if args.judge else []),
+        scorers=scorers.ALL + ([judge.FaithfulnessJudge(provider=args.judge, project=args.project)] if args.judge else []),
         evaluation_name=f"{args.version} · {args.model}",
     )
     summary = asyncio.run(evaluation.evaluate(model))

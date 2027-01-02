@@ -8,6 +8,7 @@ import pytest
 from openai import AsyncOpenAI
 
 import calibration
+import claude_judge
 import judge
 
 
@@ -70,7 +71,8 @@ def test_judge_sends_the_rubric_evidence_and_answer():
     verdict = asyncio.run(judge.judge(client, "My VitaFit screen froze", "Charge it for 30 minutes, then reset it.",
                                 GUIDE, ["Hi"]))
 
-    assert verdict == {"faithful": False, "unsupported_claims": ["charge it for 30 minutes"]}
+    assert verdict == {"faithful": False, "unsupported_claims": ["charge it for 30 minutes"],
+                       "usage": {"input_tokens": 10, "output_tokens": 10}}
     request = seen[0]
     prompt = request["messages"][0]["content"]
     for part in [judge.RUBRIC, "Perform a factory reset.", "Charge it for 30 minutes", "- Hi"]:
@@ -109,6 +111,75 @@ def test_the_scorer_skips_failed_requests():
     assert asyncio.run(judge.FaithfulnessJudge().score(output={"answer": ""}, question="q", previous_turns=[])) is None
 
 
+# ---------------------------------------------------------------- Claude judge
+
+def fake_claude(text: str, stop_reason: str = "end_turn", model: str = claude_judge.CLAUDE_MODEL,
+                seen: list | None = None):
+    """An AsyncAnthropic whose requests go to a handler here, not the API."""
+    import httpx2
+    from anthropic import AsyncAnthropic
+
+    def handler(request):
+        if seen is not None:
+            seen.append({"headers": dict(request.headers), "body": json.loads(request.content)})
+        return httpx2.Response(200, json={
+            "id": "msg_x", "type": "message", "role": "assistant", "model": model,
+            "content": [{"type": "thinking", "thinking": "", "signature": "sig"}, {"type": "text", "text": text}],
+            "stop_reason": stop_reason, "stop_sequence": None,
+            "usage": {"input_tokens": 1200, "output_tokens": 80},
+        })
+    return AsyncAnthropic(api_key="test", http_client=httpx2.AsyncClient(transport=httpx2.MockTransport(handler)))
+
+
+def test_claude_judge_gets_the_same_prompt_and_schema():
+    seen = []
+    client = fake_claude(json.dumps({"unsupported_claims": ["charge it for 30 minutes"], "verdict": "unfaithful"}),
+                         seen=seen)
+    verdict = asyncio.run(claude_judge.judge(client, "My VitaFit screen froze",
+                                             "Charge it for 30 minutes, then reset it.", GUIDE, ["Hi"]))
+
+    assert verdict == {"faithful": False, "unsupported_claims": ["charge it for 30 minutes"],
+                       "served_by": claude_judge.CLAUDE_MODEL, "usage": {"input_tokens": 1200, "output_tokens": 80}}
+    body = seen[0]["body"]
+    assert body["messages"][0]["content"] == judge.build_prompt(
+        "My VitaFit screen froze", "Charge it for 30 minutes, then reset it.", GUIDE, ["Hi"])
+    assert body["model"] == "claude-opus-5-5"
+    assert body["output_config"] == {"effort": "medium",
+                                     "format": {"type": "json_schema", "schema": judge.VERDICT_SCHEMA}}
+    assert body["thinking"] == {"type": "adaptive"}
+    assert "temperature" not in body  # Opus 5.5 rejects sampling settings
+    assert body["fallbacks"] == "default"
+    assert claude_judge.FALLBACK_BETA in seen[0]["headers"]["anthropic-beta"]
+
+
+@pytest.mark.parametrize("stop_reason", ["max_tokens", "refusal", "schema_enforcement_failed"])
+def test_claude_judge_without_a_whole_verdict_is_an_error(stop_reason):
+    client = fake_claude('{"unsupported_claims": [', stop_reason=stop_reason)
+    with pytest.raises(RuntimeError, match=stop_reason):
+        asyncio.run(claude_judge.judge(client, "q", "a", GUIDE))
+
+
+def test_calibration_keeps_which_model_answered_only_when_it_was_a_fallback(monkeypatch):
+    answer = json.dumps({"unsupported_claims": [], "verdict": "faithful"})
+    items = [{"id": "v1/a", "question": "q", "answer": "a", "tool_calls": GUIDE, "previous_turns": []}]
+
+    monkeypatch.setattr(claude_judge, "claude_client", lambda: fake_claude(answer))
+    [ours] = asyncio.run(calibration.run_judge(items, None, False, judge="claude"))
+    assert ours["faithful"] is True and "served_by" not in ours and ours["model"] == "claude-opus-5-5"
+
+    monkeypatch.setattr(claude_judge, "claude_client", lambda: fake_claude(answer, model="claude-opus-4-8"))
+    [fallback] = asyncio.run(calibration.run_judge(items, None, False, judge="claude"))
+    assert fallback["served_by"] == "claude-opus-4-8"
+    assert calibration.report(items, {"v1/a": {"faithful": True}},
+                              {"v1/a": fallback})["served_by_another_model"] == {"v1/a": "claude-opus-4-8"}
+
+
+def test_judgement_files_are_named_by_judge_and_setting():
+    assert calibration.judgements_path("deepseek", False, "1").name == "judgements-deepseek-prompt1.jsonl"
+    assert calibration.judgements_path("deepseek", True, "2").name == "judgements-deepseek-prompt2-thinking.jsonl"
+    assert calibration.judgements_path("claude", True, "1").name == "judgements-claude-prompt1.jsonl"
+
+
 # ---------------------------------------------------------------- calibration
 
 def turn(version, row, category, n=0):
@@ -143,3 +214,20 @@ def test_report_counts_agreement_and_lists_disagreements():
     assert result["confusion"] == {"human faithful / judge faithful": 1, "human faithful / judge unfaithful": 1,
                                    "human unfaithful / judge faithful": 1, "human unfaithful / judge unfaithful": 1}
     assert [d["id"] for d in result["disagreements"]] == ["b", "d"]
+
+
+def test_compare_puts_each_judge_run_on_one_line():
+    items = [{"id": k} for k in "abcd"]
+    labels = {"a": {"faithful": True}, "b": {"faithful": False}, "c": {"faithful": False}, "d": {"faithful": True}}
+    usage = {"input_tokens": 1000, "output_tokens": 100}
+    runs = {
+        "claude-prompt1": [{"id": k, "faithful": labels[k]["faithful"], "usage": usage} for k in "abcd"],
+        "deepseek-prompt1": [{"id": "a", "faithful": True}, {"id": "b", "faithful": True},
+                             {"id": "c", "faithful": False}, {"id": "d", "faithful": None, "error": "402"}],
+    }
+    claude, deepseek = calibration.compare(items, labels, runs)
+    assert claude == {"run": "claude-prompt1", "n": 4, "kappa": 1.0, "agreement": 1.0,
+                      "passed_what_human_failed": 0, "failed_what_human_passed": 0, "judge_failed": 0,
+                      "tokens_per_verdict": {"input": 1000, "output": 100}}
+    assert (deepseek["n"], deepseek["passed_what_human_failed"], deepseek["judge_failed"]) == (3, 1, 1)
+    assert deepseek["tokens_per_verdict"] is None
