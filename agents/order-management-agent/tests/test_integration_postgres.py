@@ -81,10 +81,20 @@ async def test_bad_query_returns_error(seeded_executor):
     assert "no_such_table" in result.error
 
 
-@pytest.mark.xfail(strict=True, reason="Known issue kept from the original sample: customer ids match as substrings")
 async def test_partial_customer_id_does_not_return_other_customers(seeded_executor):
-    orders = await seeded_executor.get_customer_orders("cust00")
-    assert {o["customer_id"] for o in orders} <= {"cust00"}
+    assert await seeded_executor.get_customer_orders("cust00") == []
+
+
+async def test_partial_order_id_finds_nothing(seeded_executor):
+    # The sample matched substrings: ORD-2024-01 returned cust005's ORD-2024-010
+    assert await seeded_executor.get_order_by_id("ORD-2024-01") is None
+    assert await seeded_executor.get_shipping_status(order_id="ORD-2024-01") == []
+
+
+async def test_another_customers_order_is_not_found(seeded_executor):
+    assert await seeded_executor.get_order_by_id("ORD-2024-004", customer_id="cust001") is None
+    own = await seeded_executor.get_order_by_id("ORD-2024-004", customer_id="CUST002")
+    assert own["product_name"] == "AudioMax Pro Headphones"
 
 
 # --- Conversation memory ------------------------------------------------------
@@ -153,9 +163,42 @@ async def test_order_tools_read_the_database(pg_database, dummy_llm_key):
     await agent.startup()
     try:
         tools = {t.name: t for t in agent.tools}
-        answer = await tools["query_order_by_id"].ainvoke({"order_id": "ORD-2024-002"})
-        assert answer == "Order ORD-2024-002: VitaFit Smartwatch - Status: shipped, Shipping: in_transit"
-        assert "has 3 orders" in await tools["query_customer_orders"].ainvoke({"customer_id": "cust001"})
+        as_cust001 = {"configurable": {"customer_id": "cust001"}}
+        answer = await tools["query_order_by_id"].ainvoke({"order_id": "ORD-2024-002"}, config=as_cust001)
+        assert answer == (
+            "Order ORD-2024-002: 1 x VitaFit Smartwatch at 299.99 each, total 299.99. Ordered 2024-06-04, "
+            "expected delivery 2024-06-08. Order status: shipped; shipping: in_transit."
+        )
+        orders = await tools["query_customer_orders"].ainvoke({"customer_id": "cust001"}, config=as_cust001)
+        assert "has 3 orders" in orders and "2 x QuickCharge Wireless Charger" in orders
+    finally:
+        await agent.shutdown()
+        if agent.checkpointer:
+            await agent.checkpointer.aclose()
+
+
+async def test_order_tools_only_show_the_signed_in_customers_orders(pg_database, dummy_llm_key):
+    from agent import SIGN_IN_REQUIRED, SimpleGraphOrderAgent
+
+    agent = SimpleGraphOrderAgent()
+    await agent.startup()
+    try:
+        tools = {t.name: t for t in agent.tools}
+        as_cust001 = {"configurable": {"customer_id": "cust001"}}
+        # Another customer's order looks like a missing one
+        other = await tools["query_order_by_id"].ainvoke({"order_id": "ORD-2024-004"}, config=as_cust001)
+        assert other.startswith("No order ORD-2024-004 was found") and "AudioMax" not in other
+        partial = await tools["query_order_by_id"].ainvoke({"order_id": "ORD-2024-01"}, config=as_cust001)
+        assert "SoundWave" not in partial and "ORD-2024-010" not in partial
+        # Asking for another customer by ID is refused, whatever the model passes
+        for name in ["query_customer_orders", "check_shipping_status", "check_return_status"]:
+            refused = await tools[name].ainvoke({"customer_id": "cust002"}, config=as_cust001)
+            assert "Only the signed-in customer's own orders" in refused, name
+        # Status lookups with no customer ID still use the signed-in one
+        shipping = await tools["check_shipping_status"].ainvoke({}, config=as_cust001)
+        assert "ORD-2024-002" in shipping and "ORD-2024-005" not in shipping
+        # Nobody signed in: nothing is shown
+        assert await tools["query_order_by_id"].ainvoke({"order_id": "ORD-2024-001"}) == SIGN_IN_REQUIRED
     finally:
         await agent.shutdown()
         if agent.checkpointer:

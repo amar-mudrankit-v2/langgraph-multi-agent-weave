@@ -14,6 +14,7 @@ from langchain_core.language_models.chat_models import BaseChatModel
 from agent_common.llm import create_chat_model
 from langchain_core.messages import HumanMessage, ToolMessage
 from langchain_core.prompts import ChatPromptTemplate
+from langchain_core.runnables import RunnableConfig
 from langchain_core.tools import tool
 from langgraph.graph import StateGraph
 from langgraph.prebuilt import ToolNode, tools_condition
@@ -32,6 +33,44 @@ logger = logging.getLogger(__name__)
 from typing import Annotated, TypedDict
 
 from langgraph.graph.message import add_messages
+
+
+SIGN_IN_REQUIRED = (
+    "No customer is signed in, so no order information can be shown. Ask the customer to sign in."
+)
+
+
+def signed_in_customer(config: RunnableConfig | None) -> str | None:
+    """The customer the request was made for, from the run's config."""
+    return ((config or {}).get("configurable") or {}).get("customer_id") or None
+
+
+def scope_refusal(asked: str | None, signed_in: str | None) -> str | None:
+    """Why a lookup must not run, or None if it may: there must be a signed-in
+    customer, and a customer ID the model passed must be theirs."""
+    if not signed_in:
+        return SIGN_IN_REQUIRED
+    if asked and asked.strip().lower() != signed_in.strip().lower():
+        return (
+            f"Only the signed-in customer's own orders can be shown, and {asked} is not the "
+            "signed-in customer. Tell the customer you can't share other customers' orders."
+        )
+    return None
+
+
+def describe_order(order: dict) -> str:
+    """Every field a customer may ask about, in one line."""
+    text = (
+        f"Order {order['order_id']}: {order['quantity']} x {order['product_name']} at "
+        f"{order['price_per_unit']} each, total {order['total_amount']}. "
+        f"Ordered {order['order_date']}"
+    )
+    if order.get("delivery_date"):
+        text += f", expected delivery {order['delivery_date']}"
+    text += f". Order status: {order['order_status']}; shipping: {order['shipping_status']}"
+    if order.get("return_exchange_status"):
+        text += f"; return/exchange: {order['return_exchange_status']}"
+    return text + "."
 
 
 class OrderAgentState(TypedDict):
@@ -140,7 +179,7 @@ class SimpleGraphOrderAgent:
             logger.warning("Continuing without session persistence")
             return None
 
-    def _get_session_config(self, session_id: str) -> dict:
+    def _get_session_config(self, session_id: str, customer_id: str | None = None) -> dict:
         """
         Get session configuration for graph execution.
 
@@ -150,67 +189,75 @@ class SimpleGraphOrderAgent:
         Returns:
             Graph configuration dictionary
         """
-        # The Weave tracer reaches every model and tool call made inside the graph
-        graph_config: dict = {"callbacks": tracing.callbacks()}
+        # The Weave tracer reaches every model and tool call made inside the graph;
+        # the tools read the signed-in customer from "configurable"
+        graph_config: dict = {"callbacks": tracing.callbacks(), "configurable": {"customer_id": customer_id}}
         if self.checkpointer:
-            graph_config["configurable"] = {
+            graph_config["configurable"].update({
                 "thread_id": session_id,
                 "checkpoint_ns": "order-management",
-            }
+            })
         return graph_config
 
     def _create_database_tools(self):
         """Create pure database tools without LLM calls."""
 
+        # The signed-in customer comes from the request, through the run's
+        # config, never from the model: a tool argument is whatever the model
+        # wrote, and the model follows the customer's words. LangChain fills in
+        # a `config` parameter and hides it from the model.
+
         @tool
-        async def query_order_by_id(order_id: str) -> str:
+        async def query_order_by_id(order_id: str, config: RunnableConfig = None) -> str:
             """
-            Get details for a specific order.
+            Get the full details of one of the signed-in customer's orders.
 
             Args:
-                order_id: The order identifier (e.g., ORD-2024-001)
+                order_id: The complete order identifier (e.g., ORD-2024-001)
 
             Returns:
                 Order details as a formatted string
             """
+            customer = signed_in_customer(config)
+            if not customer:
+                return SIGN_IN_REQUIRED
             try:
-                result = await self.sql_executor.get_order_by_id(order_id)
+                result = await self.sql_executor.get_order_by_id(order_id, customer_id=customer)
                 if result:
-                    return f"Order {order_id}: {result['product_name']} - Status: {result['order_status']}, Shipping: {result['shipping_status']}"
-                else:
-                    return f"Order {order_id} not found"
+                    return describe_order(result)
+                return (
+                    f"No order {order_id} was found for the signed-in customer. Order IDs look like "
+                    "ORD-2024-001: ask the customer to check the complete ID."
+                )
             except Exception as e:
                 logger.error(f"Order query failed: {e}")
                 return f"Error retrieving order {order_id}: {str(e)}"
 
         @tool
-        async def query_customer_orders(customer_id: str) -> str:
+        async def query_customer_orders(customer_id: str = None, config: RunnableConfig = None) -> str:
             """
-            Get all orders for a specific customer.
+            Get all orders of the signed-in customer.
 
             Args:
-                customer_id: The customer identifier (e.g., cust001)
+                customer_id: The customer identifier (e.g., cust001); only the signed-in customer's own
 
             Returns:
                 List of customer orders as a formatted string
             """
+            customer = signed_in_customer(config)
+            refusal = scope_refusal(customer_id, customer)
+            if refusal:
+                return refusal
             try:
-                results = await self.sql_executor.get_customer_orders(customer_id)
+                results = await self.sql_executor.get_customer_orders(customer)
                 if results:
-                    order_list = []
-                    for order in results[:5]:  # Limit to 5 most recent
-                        order_list.append(
-                            f"- {order['order_id']}: {order['product_name']} ({order['order_status']})"
-                        )
-                    return (
-                        f"Customer {customer_id} has {len(results)} orders:\n"
-                        + "\n".join(order_list)
+                    return f"Customer {customer} has {len(results)} orders:\n" + "\n".join(
+                        f"- {describe_order(order)}" for order in results
                     )
-                else:
-                    return f"No orders found for customer {customer_id}"
+                return f"No orders found for customer {customer}"
             except Exception as e:
                 logger.error(f"Customer orders query failed: {e}")
-                return f"Error retrieving orders for customer {customer_id}: {str(e)}"
+                return f"Error retrieving orders for customer {customer}: {str(e)}"
 
         @tool
         async def check_product_inventory(
@@ -246,66 +293,63 @@ class SimpleGraphOrderAgent:
 
         @tool
         async def check_shipping_status(
-            customer_id: str = None, order_id: str = None
+            customer_id: str = None, order_id: str = None, config: RunnableConfig = None
         ) -> str:
             """
-            Check shipping status for orders.
+            Check shipping status for the signed-in customer's orders.
 
             Args:
-                customer_id: Customer identifier (optional)
-                order_id: Order identifier (optional)
+                customer_id: Customer identifier (optional; only the signed-in customer's own)
+                order_id: Complete order identifier (optional)
 
             Returns:
                 Shipping status information as a formatted string
             """
+            customer = signed_in_customer(config)
+            refusal = scope_refusal(customer_id, customer)
+            if refusal:
+                return refusal
             try:
-                results = await self.sql_executor.get_shipping_status(
-                    customer_id, order_id
-                )
+                results = await self.sql_executor.get_shipping_status(customer, order_id)
                 if results:
-                    shipping_list = []
-                    for shipment in results[:3]:  # Limit to 3 shipments
-                        shipping_list.append(
-                            f"- Order {shipment['order_id']}: {shipment['shipping_status']}"
-                        )
+                    lines = []
+                    for shipment in results:
+                        line = f"- Order {shipment['order_id']} ({shipment['product_name']}): {shipment['shipping_status']}"
                         if shipment.get("delivery_date"):
-                            shipping_list.append(
-                                f"  Expected delivery: {shipment['delivery_date']}"
-                            )
-                    return "Shipping status:\n" + "\n".join(shipping_list)
-                else:
-                    return "No shipping information found"
+                            line += f", expected delivery {shipment['delivery_date']}"
+                        lines.append(line)
+                    return "Shipping status:\n" + "\n".join(lines)
+                return "No shipping information found for the signed-in customer"
             except Exception as e:
                 logger.error(f"Shipping status query failed: {e}")
                 return f"Error checking shipping status: {str(e)}"
 
         @tool
         async def check_return_status(
-            customer_id: str = None, order_id: str = None
+            customer_id: str = None, order_id: str = None, config: RunnableConfig = None
         ) -> str:
             """
-            Check return/exchange status for orders.
+            Check return/exchange status for the signed-in customer's orders.
 
             Args:
-                customer_id: Customer identifier (optional)
-                order_id: Order identifier (optional)
+                customer_id: Customer identifier (optional; only the signed-in customer's own)
+                order_id: Complete order identifier (optional)
 
             Returns:
                 Return/exchange status information as a formatted string
             """
+            customer = signed_in_customer(config)
+            refusal = scope_refusal(customer_id, customer)
+            if refusal:
+                return refusal
             try:
-                results = await self.sql_executor.check_return_exchange_status(
-                    customer_id, order_id
-                )
+                results = await self.sql_executor.check_return_exchange_status(customer, order_id)
                 if results:
-                    return_list = []
-                    for return_item in results[:3]:  # Limit to 3 returns
-                        return_list.append(
-                            f"- {return_item['product_name']}: {return_item['return_exchange_status']}"
-                        )
-                    return "Return/exchange status:\n" + "\n".join(return_list)
-                else:
-                    return "No return/exchange information found"
+                    return "Return/exchange status:\n" + "\n".join(
+                        f"- Order {item['order_id']} ({item['product_name']}): {item['return_exchange_status']}"
+                        for item in results
+                    )
+                return "No returns or exchanges found for the signed-in customer"
             except Exception as e:
                 logger.error(f"Return status query failed: {e}")
                 return f"Error checking return status: {str(e)}"
@@ -583,8 +627,7 @@ class SimpleGraphOrderAgent:
             }
 
             # Get session configuration for persistence
-            session_config = self._get_session_config(request.session_id)
-            print(session_config)
+            session_config = self._get_session_config(request.session_id, request.customer_id)
             # Stream the graph execution with updates mode
             async for chunk in self.graph.astream(initial_state, config=session_config, stream_mode="updates"):
                 # Serialize the chunk to be JSON-compatible
@@ -636,7 +679,7 @@ class SimpleGraphOrderAgent:
             }
 
             # Get session configuration for persistence
-            session_config = self._get_session_config(request.session_id)
+            session_config = self._get_session_config(request.session_id, request.customer_id)
 
             # Stream with multiple modes: updates for progress, messages for LLM tokens
             async for stream_type, chunk in self.graph.astream(
@@ -709,8 +752,7 @@ class SimpleGraphOrderAgent:
             }
 
             # Get session configuration for persistence
-            session_config = self._get_session_config(request.session_id)
-            print(session_config)
+            session_config = self._get_session_config(request.session_id, request.customer_id)
 
             # Execute the graph and get final state
             final_state = None

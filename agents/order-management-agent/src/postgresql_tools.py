@@ -142,29 +142,36 @@ class PostgreSQLQueryExecutor:
         """
         query = """
         SELECT * FROM orders
-        WHERE customer_id ILIKE %(customer_id)s
+        WHERE LOWER(customer_id) = LOWER(%(customer_id)s)
         ORDER BY order_date DESC
         """
 
-        result = await self.execute_query(query, {'customer_id': f'%{customer_id}%'})
+        result = await self.execute_query(query, {'customer_id': customer_id.strip()})
         return result.results
 
-    async def get_order_by_id(self, order_id: str) -> Optional[Dict[str, Any]]:
+    async def get_order_by_id(self, order_id: str, customer_id: Optional[str] = None) -> Optional[Dict[str, Any]]:
         """
-        Get order details by order ID.
+        Get order details by the exact order ID, optionally only if customer_id owns it.
 
         Args:
-            order_id: Order identifier
+            order_id: Order identifier, matched exactly (case aside)
+            customer_id: If given, the order must belong to this customer
 
         Returns:
             Order details or None if not found
         """
         query = """
         SELECT * FROM orders
-        WHERE order_id ILIKE %(order_id)s
+        WHERE UPPER(order_id) = UPPER(%(order_id)s)
         """
+        params = {'order_id': order_id.strip()}
+        # Only the order's owner may see it: an order that belongs to someone
+        # else looks the same as one that doesn't exist
+        if customer_id is not None:
+            query += " AND LOWER(customer_id) = LOWER(%(customer_id)s)"
+            params['customer_id'] = customer_id.strip()
 
-        result = await self.execute_query(query, {'order_id': f'%{order_id}%'})
+        result = await self.execute_query(query, params)
         return result.results[0] if result.results else None
 
     async def check_product_availability(self, product_name: str = None, category: str = None) -> List[Dict[str, Any]]:
@@ -232,12 +239,12 @@ class PostgreSQLQueryExecutor:
         params = {}
 
         if customer_id:
-            query += " AND customer_id ILIKE %(customer_id)s"
-            params['customer_id'] = f'%{customer_id}%'
+            query += " AND LOWER(customer_id) = LOWER(%(customer_id)s)"
+            params['customer_id'] = customer_id.strip()
 
         if order_id:
-            query += " AND order_id ILIKE %(order_id)s"
-            params['order_id'] = f'%{order_id}%'
+            query += " AND UPPER(order_id) = UPPER(%(order_id)s)"
+            params['order_id'] = order_id.strip()
 
         query += " ORDER BY order_date DESC"
 
@@ -263,12 +270,12 @@ class PostgreSQLQueryExecutor:
         params = {}
 
         if customer_id:
-            query += " AND customer_id ILIKE %(customer_id)s"
-            params['customer_id'] = f'%{customer_id}%'
+            query += " AND LOWER(customer_id) = LOWER(%(customer_id)s)"
+            params['customer_id'] = customer_id.strip()
 
         if order_id:
-            query += " AND order_id ILIKE %(order_id)s"
-            params['order_id'] = f'%{order_id}%'
+            query += " AND UPPER(order_id) = UPPER(%(order_id)s)"
+            params['order_id'] = order_id.strip()
 
         query += " ORDER BY order_date DESC"
 
