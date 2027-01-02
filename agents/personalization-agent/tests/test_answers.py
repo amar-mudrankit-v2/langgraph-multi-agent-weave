@@ -11,7 +11,12 @@ from models import PersonalizationRequest
 
 
 @pytest.fixture
-def agent(monkeypatch):
+async def agent(monkeypatch, tmp_path):
+    # The database is built when the agent starts, as main.py does; the file
+    # is gitignored, so build a fresh one
+    import database
+    monkeypatch.setattr(database, "DATABASE_PATH", tmp_path / "personalization.db")
+    await database.initialize_database()
     monkeypatch.setenv("LLM_PROVIDER", "wandb")
     monkeypatch.setenv("WANDB_API_KEY", "test-key")
     import config as config_module
