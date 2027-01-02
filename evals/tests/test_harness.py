@@ -47,7 +47,8 @@ def test_summary_reads_routing_agents_tools_and_costs():
     assert s["selected_agents"] == ["order_management", "troubleshooting"]
     assert s["called_agents"] == ["troubleshooting"]  # decided on two, called one
     assert s["tool_calls"] == [{"agent": "troubleshooting", "name": "search_guides",
-                                "arguments": {"query": "vitafit screen"}, "entries": ["SW001", "PC004"]}]
+                                "arguments": {"query": "vitafit screen"}, "entries": ["SW001", "PC004"],
+                                "result": GUIDE_RESULT}]
     assert s["errors"] == ["openai.LengthFinishReasonError"]
     assert s["finish_reasons"] == ["length", "stop"]
     assert (s["input_tokens"], s["output_tokens"], s["cost_usd"]) == (300, 1050, 0.003)
