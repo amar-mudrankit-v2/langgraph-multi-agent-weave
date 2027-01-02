@@ -217,8 +217,13 @@ async def analyze_browsing_patterns(customer_id: str, behavior_type: str = "gene
         # Build query for behavior pattern analysis
         query = f"customer {customer_id} {behavior_type} browsing behavior patterns preferences"
         
-        # Search for behavior patterns using Bedrock Knowledge Base
-        pattern_data = await search_customer_behavior_patterns(query, limit=5)
+        # Search for behavior patterns, keeping only this customer's own
+        # sessions: the search covers every customer's browsing
+        wanted = customer_id.strip().lower()
+        pattern_data = [
+            p for p in await search_customer_behavior_patterns(query, limit=20)
+            if p.get("customer_id") == wanted
+        ][:5]
         
         # Get specific customer browsing history
         browsing_history = await search_browsing_history(customer_id, limit=5)

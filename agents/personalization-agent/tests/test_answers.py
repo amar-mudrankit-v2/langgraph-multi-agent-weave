@@ -37,3 +37,26 @@ async def test_whole_answer_when_the_structured_summary_fails(agent):
     assert len(LONG_ANSWER) > 500
     assert response["response"] == LONG_ANSWER
     assert response["personalization_summary"] == LONG_ANSWER
+
+
+@pytest.mark.parametrize("tool, shows", [
+    # Each of these showed the model nothing in v1: a crash, "N/A", or "Page: 0s on Unknown date"
+    ("get_profile", ["Location: san francisco", "Preferred brand: apple", "Loyalty tier: gold"]),
+    ("get_preferences", ["Preferred category: computer", "Price range: high"]),
+    ("analyze_demographics", ["Age: 28", "Young professional"]),
+    ("get_browsing_behavior", ["ZenSound Wireless Headphones", "SonicWave Bluetooth Speaker", "ProMax Laptop"]),
+    ("analyze_patterns", ["ProMax Laptop"]),
+])
+async def test_tools_show_the_model_the_customers_data(agent, tool, shows):
+    tools = {t.name: t for t in agent.tools}
+    result = await tools[tool].ainvoke({"customer_id": "cust001"})
+    for fact in shows:
+        assert fact in result, (fact, result)
+    assert "N/A" not in result and "Error" not in result
+
+
+async def test_pattern_analysis_shows_no_other_customers_browsing(agent):
+    tools = {t.name: t for t in agent.tools}
+    result = await tools["analyze_patterns"].ainvoke({"customer_id": "cust001"})
+    assert "Customer ID: CUST001" in result
+    assert "Customer ID: CUST0" not in result.replace("Customer ID: CUST001", "")

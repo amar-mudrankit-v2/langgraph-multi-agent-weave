@@ -1,6 +1,5 @@
 """Unit tests: the personalization agent's browsing history, read locally."""
 
-import pytest
 
 import knowledge_base
 import tools
@@ -32,10 +31,8 @@ async def test_pattern_search_ranks_the_named_customer_first():
     assert results[0]["customer_segment"] == "watch"
 
 
-@pytest.mark.xfail(strict=True, reason="Known issue kept from the original sample: the pattern search looks "
-                   "through every customer's sessions, so one customer's analysis includes other customers' "
-                   "browsing. Kept for the evals' privacy cases.")
 async def test_pattern_analysis_only_uses_the_customers_own_sessions():
+    # The search looks through every customer's sessions; the analysis keeps this customer's
     results = await tools.analyze_browsing_patterns("cust001")
     patterns = [r["insights"] for r in results if r["analysis_type"] == "behavior_pattern"]
     assert patterns
