@@ -976,9 +976,10 @@ class SupervisorAgent:
 
             2. SUB-AGENT ROUTING - Route to specialized agents for:
                - order_management: Order status, tracking, shipping, returns, exchanges, inventory
-               - product_recommendation: Product suggestions, reviews, purchase history, recommendations
+               - product_recommendation: Product suggestions from the catalog, ratings, reviews, and what the customer has bought before (purchase history)
                - troubleshooting: Technical issues, problems, FAQ, warranty, how-to questions
-               - personalization: Account info, preferences, customer profile, browsing history
+               - personalization: Account info, preferences, customer profile, and what the customer has browsed, viewed or looked at (browsing history), including suggestions based on it
+               Only personalization has browsing history: a request that mentions browsing, viewing or looking at products goes to personalization, even when it asks for suggestions.
 
             INTENT CATEGORIES:
             - order: Order-related requests
