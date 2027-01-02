@@ -32,7 +32,7 @@ jobs:
         with:
           python-version: "3.12"
           cache: pip
-      - run: pip install -e ../common -e . -e ../troubleshooting-agent -e ../personalization-agent
+      - run: pip install -e ../common -e . -e ../troubleshooting-agent -e ../personalization-agent -e ../supervisor-agent
       - name: Shared package tests
         working-directory: agents/common
         run: python -m pytest -rs
@@ -41,6 +41,9 @@ jobs:
         run: python -m pytest -rs
       - name: Personalization agent tests
         working-directory: agents/personalization-agent
+        run: python -m pytest -rs
+      - name: Supervisor agent tests
+        working-directory: agents/supervisor-agent
         run: python -m pytest -rs
       - name: Golden dataset tests
         working-directory: evals
