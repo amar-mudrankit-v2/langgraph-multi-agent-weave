@@ -109,6 +109,7 @@ python evals/calibration.py judge  --judge deepseek                          # -
 python evals/calibration.py judge  --judge claude --model claude-opus-5-5     # --model: any model of that provider
 python evals/calibration.py report --judge claude --model claude-opus-5-5
 python evals/calibration.py compare
+python evals/calibration.py evaluate --judge claude --model claude-opus-5-5   # in Weave
 ```
 
 1. **`sample`** picks 40 answers from finished evaluations, spread over categories and both versions, and reads each one's tool results back from its trace. It writes `calibration/sample.jsonl`.
@@ -116,6 +117,9 @@ python evals/calibration.py compare
 3. **`judge`** writes the judge's verdicts to `calibration/judgements-<model>-prompt<version>.jsonl`: one file per model, so each model is calibrated as its own judge.
 4. **`report --judge ...`** gives agreement, Cohen's κ (agreement beyond chance) and every disagreement.
 5. **`compare`** puts every judge run on one line: κ, answers it passed that the person failed, failures, and tokens per verdict.
+6. **`evaluate --judge ... [--model ...]`** does the same in Weave: a `judge-calibration` Evaluation where the labelled answers are the dataset (`faithfulness-calibration`), the judge is the model, and agreement with the person is the scorer, summarized as κ. Each judge model is one evaluation, so W&B's Compare view sets the judges side by side, and every verdict is a traced call you can open next to the person's note. `--replay` logs the verdicts `judge` saved instead of calling the model again.
+
+The agents are evaluated against the golden set, and the judge is evaluated against a person, in the same tool.
 
 Change the judge's prompt, never the labels, when they disagree, then bump `PROMPT_VERSION` and run `judge` and `report` again. A judge that passes answers the person failed is the costly mistake: that's the cell to read first.
 

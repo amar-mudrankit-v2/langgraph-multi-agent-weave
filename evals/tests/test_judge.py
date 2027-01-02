@@ -244,3 +244,50 @@ def test_compare_puts_each_judge_run_on_one_line():
                       "tokens_per_verdict": {"input": 1000, "output": 100}}
     assert (deepseek["n"], deepseek["passed_what_human_failed"], deepseek["judge_failed"]) == (3, 1, 1)
     assert deepseek["tokens_per_verdict"] is None
+
+
+# ---------------------------------------------------------------- calibration in Weave
+
+def test_calibration_rows_carry_the_persons_label_and_skip_unlabelled_answers():
+    items = [{"id": k, "version": "v1", "category": "inventory", "question": "q", "previous_turns": [],
+              "answer": "a", "tool_calls": GUIDE} for k in "ab"]
+    [row] = calibration.calibration_rows(items, {"a": {"faithful": False, "note": "made up a price"}})
+    assert (row["id"], row["human_faithful"], row["human_note"]) == ("a", False, "made up a price")
+    assert row["tool_calls"] == GUIDE
+
+
+def test_agreement_scorer_flags_the_costly_cell_and_summarizes_as_kappa():
+    scorer = calibration.HumanAgreement()
+    passed_bad = scorer.score(output={"faithful": True}, human_faithful=False)
+    assert passed_bad["agrees"] is False and passed_bad["passed_what_human_failed"] is True
+    failed = scorer.score(output={"faithful": None, "error": "402"}, human_faithful=True)
+    assert failed["judge_failed"] is True and failed["agrees"] is None
+
+    # The worked example: human 30 faithful / 10 not; judge agrees on 28 + 6
+    rows = ([scorer.score(output={"faithful": True}, human_faithful=True)] * 28
+            + [scorer.score(output={"faithful": False}, human_faithful=True)] * 2
+            + [scorer.score(output={"faithful": True}, human_faithful=False)] * 4
+            + [scorer.score(output={"faithful": False}, human_faithful=False)] * 6 + [failed])
+    summary = scorer.summarize(rows)
+    assert (summary["n"], summary["judge_failed"], summary["passed_what_human_failed"]) == (40, 1, 4)
+    assert summary["kappa"] == pytest.approx(0.5714, abs=1e-3)
+    assert summary["agreement"] == pytest.approx(0.85)
+
+
+def test_a_replayed_judge_returns_the_saved_verdicts(tmp_path):
+    saved = tmp_path / "judgements.jsonl"
+    calibration.write_jsonl(saved, [{"id": "v1/a", "faithful": False, "unsupported_claims": ["$399"]}])
+    judge_model = calibration.CalibrationJudge(model_id=judge.JUDGE_MODEL, replay_file=str(saved))
+    ask = dict(question="q", answer="a", tool_calls=GUIDE, previous_turns=[])
+    assert asyncio.run(judge_model.predict(id="v1/a", **ask))["unsupported_claims"] == ["$399"]
+    assert asyncio.run(judge_model.predict(id="v1/b", **ask))["faithful"] is None
+
+
+def test_a_live_judge_asks_its_model(monkeypatch):
+    seen = []
+    monkeypatch.setattr(claude_judge, "claude_client", lambda: fake_claude(
+        json.dumps({"unsupported_claims": [], "verdict": "faithful"}), model="claude-opus-5-6", seen=seen))
+    judge_model = calibration.CalibrationJudge(judge="claude", model_id="claude-opus-5-6")
+    verdict = asyncio.run(judge_model.predict(id="v1/a", question="q", answer="a", tool_calls=GUIDE,
+                                              previous_turns=[]))
+    assert verdict["faithful"] is True and seen[0]["body"]["model"] == "claude-opus-5-6"

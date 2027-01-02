@@ -7,6 +7,8 @@ Calibrate the faithfulness judge against human labels.
                                                              of that provider; --thinking for DeepSeek's)
     python evals/calibration.py report --judge deepseek      (the same --model and --thinking)
     python evals/calibration.py compare                     (every judge run, side by side)
+    python evals/calibration.py evaluate --judge claude      (the same, as a Weave Evaluation;
+                                                             --replay logs saved verdicts instead)
 
 - sample: picks answers from finished evaluations, spread over categories and versions, and
   reads each one's tool results back from its trace: the same evidence the judge gets.
@@ -15,6 +17,9 @@ Calibrate the faithfulness judge against human labels.
   disagreement, so the rubric or prompt can be fixed where the judge goes wrong.
 - compare: one line per judge run: kappa, the answers it passed that the person failed,
   failures, and tokens per verdict, to choose a judge on evidence.
+- evaluate: runs a judge as a Weave Evaluation: the labelled answers are the dataset, the
+  judge is the model, and agreement with the person is the scorer. Each judge model is one
+  evaluation, so W&B's Compare view sets the judges side by side, with every verdict traced.
 
 Only the human labels decide whether the judge is right: keep them fixed while the prompt
 changes, or the judge is being tuned to its own mistakes.
@@ -33,6 +38,7 @@ from pathlib import Path
 from typing import Any
 
 import httpx
+import weave
 
 EVALS = Path(__file__).resolve().parent
 sys.path.insert(0, str(EVALS))
@@ -94,6 +100,94 @@ def report(items: list[dict], labels: dict[str, dict], judgements: dict[str, dic
             for i, h, j in zip(both, human, judged) if h != j
         ],
     }
+
+
+# ---------------------------------------------------------------- in Weave
+DATASET_NAME = "faithfulness-calibration"
+EVALUATION_NAME = "judge-calibration"
+
+
+def calibration_rows(items: list[dict], labels: dict[str, dict]) -> list[dict]:
+    """The labelled answers, with the person's verdict, as a Weave dataset's rows."""
+    return [
+        {"id": i["id"], "version": i["version"], "category": i["category"], "question": i["question"],
+         "previous_turns": i["previous_turns"], "answer": i["answer"], "tool_calls": i["tool_calls"],
+         "human_faithful": labels[i["id"]]["faithful"], "human_note": labels[i["id"]].get("note", "")}
+        for i in items if i["id"] in labels
+    ]
+
+
+class CalibrationJudge(weave.Model):
+    """A judge as the model under evaluation: its prediction is a verdict on one answer."""
+
+    judge: str = "deepseek"
+    model_id: str
+    thinking: bool = False
+    prompt_version: str = judge_module.PROMPT_VERSION
+    project: str | None = None
+    # Verdicts saved by `judge`, logged instead of asking the model again
+    replay_file: str | None = None
+
+    @weave.op
+    async def predict(self, id: str, question: str, answer: str, tool_calls: list[dict],
+                      previous_turns: list[str]) -> dict[str, Any]:
+        if self.replay_file:
+            saved = {r["id"]: r for r in read_jsonl(Path(self.replay_file))}
+            return saved.get(id) or {"faithful": None, "error": "no saved verdict"}
+        item = {"id": id, "question": question, "answer": answer, "tool_calls": tool_calls,
+                "previous_turns": previous_turns}
+        [verdict] = await run_judge([item], self.project, self.thinking, self.judge, self.model_id)
+        return verdict
+
+
+class HumanAgreement(weave.Scorer):
+    """Does the judge's verdict match the person's? Summarized as Cohen's kappa."""
+
+    @weave.op
+    def score(self, output: dict[str, Any], human_faithful: bool) -> dict[str, Any]:
+        judged = (output or {}).get("faithful")
+        if judged is None:
+            return {"judge_failed": True, "agrees": None, "human": human_faithful, "judge": None,
+                    "passed_what_human_failed": None, "failed_what_human_passed": None}
+        return {
+            "judge_failed": False,
+            "agrees": judged == human_faithful,
+            "human": human_faithful,
+            "judge": judged,
+            # The costly mistake: online, an unfaithful answer the judge passes is never looked at
+            "passed_what_human_failed": judged and not human_faithful,
+            "failed_what_human_passed": human_faithful and not judged,
+        }
+
+    @weave.op
+    def summarize(self, score_rows: list) -> dict[str, Any]:
+        scored = [r for r in score_rows if r and not r["judge_failed"]]
+        human, judged = [r["human"] for r in scored], [r["judge"] for r in scored]
+        return {
+            "n": len(scored),
+            "judge_failed": sum(1 for r in score_rows if r and r["judge_failed"]),
+            "agreement": sum(h == j for h, j in zip(human, judged)) / len(scored) if scored else None,
+            "kappa": cohen_kappa(human, judged) if scored else None,
+            "passed_what_human_failed": sum(r["passed_what_human_failed"] for r in scored),
+            "failed_what_human_passed": sum(r["failed_what_human_passed"] for r in scored),
+        }
+
+
+def evaluate_in_weave(project: str, judge: str, model: str, thinking: bool, replay: bool) -> dict:
+    items, labels = read_jsonl(SAMPLE), {r["id"]: r for r in read_jsonl(LABELS)}
+    weave.init(project)  # patches the OpenAI and Anthropic clients, so each judge call is traced
+    dataset = weave.publish(weave.Dataset(name=DATASET_NAME, rows=calibration_rows(items, labels))).get()
+    path = judgements_path(model, thinking)
+    if replay and not path.exists():
+        raise SystemExit(f"nothing to replay: run `judge` first ({path.name})")
+    evaluation = weave.Evaluation(
+        name=EVALUATION_NAME, dataset=dataset, scorers=[HumanAgreement()],
+        evaluation_name=f"{model}{' thinking' if thinking else ''} · prompt {judge_module.PROMPT_VERSION}"
+                        f"{' (replayed)' if replay else ''}",
+    )
+    judge_model = CalibrationJudge(judge=judge, model_id=model, thinking=thinking, project=project,
+                                   replay_file=str(path) if replay else None)
+    return asyncio.run(evaluation.evaluate(judge_model))
 
 
 # ---------------------------------------------------------------- sample
@@ -252,13 +346,15 @@ def compare(items: list[dict], labels: dict[str, dict], runs: dict[str, list[dic
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("command", choices=["sample", "judge", "report", "compare"])
+    parser.add_argument("command", choices=["sample", "judge", "report", "compare", "evaluate"])
     parser.add_argument("--project", default=os.getenv("WANDB_PROJECT"))
     parser.add_argument("--evaluation", action="append", default=[], metavar="VERSION=CALL_ID",
                         help="an Evaluation.evaluate call to sample from (sample only; repeat for each version)")
     parser.add_argument("--seed", type=int, default=7)
     parser.add_argument("--judge", choices=JUDGES, default="deepseek", help="which judge (judge, report)")
     parser.add_argument("--model", help="the judge's model, e.g. claude-opus-5-6 (default: the judge's own)")
+    parser.add_argument("--replay", action="store_true",
+                        help="evaluate: log the verdicts `judge` saved instead of asking the model again")
     parser.add_argument("--thinking", action="store_true",
                         help="let the DeepSeek judge think before answering (judge, report)")
     args = parser.parse_args()
@@ -284,6 +380,9 @@ def main() -> None:
         labels = {r["id"]: r for r in read_jsonl(LABELS)}
         judgements = {r["id"]: r for r in read_jsonl(judgements_path(model, thinking))}
         print(json.dumps(report(items, labels, judgements), indent=2, ensure_ascii=False))
+    elif args.command == "evaluate":
+        summary = evaluate_in_weave(args.project, args.judge, model, thinking, args.replay)
+        print(json.dumps(summary.get("HumanAgreement"), indent=2))
     else:
         items = read_jsonl(SAMPLE)
         labels = {r["id"]: r for r in read_jsonl(LABELS)}
