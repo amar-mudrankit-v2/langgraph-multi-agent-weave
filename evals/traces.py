@@ -123,6 +123,8 @@ def summarize(spans: list[dict[str, Any]]) -> dict[str, Any]:
                 "name": s.get("tool_name"),
                 "arguments": _arguments(s),
                 "entries": entry_ranks(s.get("tool_call_result") or "") if s.get("tool_name") in RETRIEVAL_TOOLS else [],
+                # What the tool returned: the evidence the faithfulness judge checks the answer against
+                "result": s.get("tool_call_result") or "",
             }
             for s in tools
         ],

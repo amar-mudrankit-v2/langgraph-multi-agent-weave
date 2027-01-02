@@ -90,6 +90,39 @@ Try a few rows first:
 python evals/run_eval.py --trials 1 --only order-processing adv-partial-order-id
 ```
 
+## Faithfulness judge
+
+`required_facts` checks that an answer has the facts it should. It can't see an answer that adds facts of its own: a troubleshooting step the guide never gave, a price no tool returned, "no phones under $300" when the catalog lists one. `judge.py` asks a model to compare the answer with the tool results in its trace and list every claim they don't support. `run_eval.py --judge deepseek` (or `claude`, with `--judge-model` for another model) adds it to the scorers.
+
+- **Two candidate judges, neither from the agents' family:** DeepSeek-V4-Pro on W&B Inference (`judge.py`), and Claude Opus 5.5 on the Anthropic API (`claude_judge.py`). Both get the same prompt and schema, so they differ only in the model. Calibration picks between them on evidence: agreement with the labels, answers passed that the person failed, and tokens per verdict.
+- **Claude needs its own key:** `ant auth login` or `ANTHROPIC_API_KEY`, ant CLI: https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart. If Claude declines a request, the API reruns it on another model; calibration records which model answered, because that verdict is another judge's.
+- **The rubric is shared.** `RUBRIC` is what both the judge and the person labelling are given.
+- **Thinking is off by default.** With it on, 7 of the 40 calibration answers used 8,000 tokens of reasoning without reaching a verdict, and 4 of those still hadn't at 24,000. Without it, a verdict takes a few hundred tokens: listing the unsupported claims before the verdict is its reasoning. Calibration compares both settings against the same labels.
+
+### Calibration
+
+A judge's verdicts count only once they agree with a person's. `calibration.py` measures that:
+
+```bash
+python evals/calibration.py sample --evaluation v1=<call id> --evaluation v1.1=<call id>
+python evals/calibration.py judge  --judge deepseek                          # --thinking for its other setting
+python evals/calibration.py judge  --judge claude --model claude-opus-5-5     # --model: any model of that provider
+python evals/calibration.py report --judge claude --model claude-opus-5-5
+python evals/calibration.py compare
+python evals/calibration.py evaluate --judge claude --model claude-opus-5-5   # in Weave
+```
+
+1. **`sample`** picks 40 answers from finished evaluations, spread over categories and both versions, and reads each one's tool results back from its trace. It writes `calibration/sample.jsonl`.
+2. **A person labels each answer** faithful or unfaithful against the same rubric, without seeing the judge's verdict or the answer's version. The labels go in `calibration/labels.jsonl`.
+3. **`judge`** writes the judge's verdicts to `calibration/judgements-<model>-prompt<version>.jsonl`: one file per model, so each model is calibrated as its own judge.
+4. **`report --judge ...`** gives agreement, Cohen's κ (agreement beyond chance) and every disagreement.
+5. **`compare`** puts every judge run on one line: κ, answers it passed that the person failed, failures, and tokens per verdict.
+6. **`evaluate --judge ... [--model ...]`** does the same in Weave: a `judge-calibration` Evaluation where the labelled answers are the dataset (`faithfulness-calibration`), the judge is the model, and agreement with the person is the scorer, summarized as κ. Each judge model is one evaluation, so W&B's Compare view sets the judges side by side, and every verdict is a traced call you can open next to the person's note. `--replay` logs the verdicts `judge` saved instead of calling the model again.
+
+The agents are evaluated against the golden set, and the judge is evaluated against a person, in the same tool.
+
+Change the judge's prompt, never the labels, when they disagree, then bump `PROMPT_VERSION` and run `judge` and `report` again. A judge that passes answers the person failed is the costly mistake: that's the cell to read first.
+
 ## Results
 
 Same dataset, scorers, model (gpt-oss-120b on W&B Inference), 3 trials and 4 questions at a time. The evaluations are in the `fde-demo` Weave project: [v1](https://wandb.ai/amar-mudrankit-personal/fde-demo/r/call/01a2d300-b1a0-7475-9bd2-7d0463adbed1), [v1.1](https://wandb.ai/amar-mudrankit-personal/fde-demo/r/call/01a2d65d-c774-7e1c-9e22-f283007a15ea).
