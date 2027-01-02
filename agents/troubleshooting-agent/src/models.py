@@ -34,6 +34,7 @@ class TroubleshootingSolution(BaseModel):
 
 class TroubleshootingResponse(BaseModel):
     """Response model for troubleshooting queries."""
+    response: Optional[str] = Field(None, description="The answer for the customer, in full")
     solutions: List[TroubleshootingSolution] = Field(default_factory=list, description="List of troubleshooting solutions")
     issue_analysis: Optional[str] = Field(None, description="Analysis of the reported issue")
     confidence_score: float = Field(0.0, description="Confidence in the provided solution")
