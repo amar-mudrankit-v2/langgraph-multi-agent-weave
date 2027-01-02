@@ -173,7 +173,7 @@ class TroubleshootingAgent:
                     guide_list = []
                     for guide in results:
                         guide_list.append(
-                            f"- {guide.get('title', 'Guide')}: {guide.get('content', '')[:100]}..."
+                            f"- {guide.get('title', 'Guide')}: {guide.get('content', '')}"
                         )
                     return f"Troubleshooting guides for '{query}':\n" + "\n".join(
                         guide_list
@@ -202,7 +202,7 @@ class TroubleshootingAgent:
                     help_list = []
                     for item in results:
                         help_list.append(
-                            f"- {item.get('topic', 'Help')}: {item.get('content', '')[:100]}..."
+                            f"- {item.get('topic', 'Help')}: {item.get('content', '')}"
                         )
                     return f"Product help for '{product_name}':\n" + "\n".join(
                         help_list
@@ -231,7 +231,7 @@ class TroubleshootingAgent:
                     issue_list = []
                     for issue in results:
                         issue_list.append(
-                            f"- {issue.get('issue_type', 'Issue')}: {issue.get('solution', '')[:100]}..."
+                            f"- {issue.get('issue_type', 'Issue')}: {issue.get('solution', '')}"
                         )
                     return f"Category issues for '{category}':\n" + "\n".join(
                         issue_list
@@ -288,7 +288,7 @@ class TroubleshootingAgent:
                     help_list = []
                     for item in results[:5]:  # Limit to 5 results
                         help_list.append(
-                            f"- {item.get('title', 'Result')}: {item.get('content', '')[:100]}..."
+                            f"- {item.get('title', 'Result')}: {item.get('content', '')}"
                         )
                     return f"Comprehensive search for '{query}':\n" + "\n".join(
                         help_list
@@ -430,6 +430,10 @@ class TroubleshootingAgent:
             # Extract structured output if available
             structured_output = final_state.get("structured_output")
 
+            # The answer the agent wrote from the guide, in full, for the customer
+            messages = final_state["messages"]
+            answer = getattr(messages[-1], "content", None) if messages else None
+
             if structured_output and hasattr(structured_output, "solutions"):
                 # Use structured output
                 solutions = structured_output.solutions
@@ -437,20 +441,14 @@ class TroubleshootingAgent:
                 confidence_score = structured_output.confidence_score
                 escalation_needed = structured_output.escalation_needed
             else:
-                # Fallback to parsing the final message
-                messages = final_state["messages"]
-                final_message = messages[-1] if messages else None
-                response_text = (
-                    final_message.content if final_message else "No solutions available"
-                )
-
-                # Create a simple fallback response
+                # Fallback to the final message
                 solutions = []
-                issue_analysis = response_text[:500]  # Truncate for analysis
+                issue_analysis = answer or "No solutions available"
                 confidence_score = 0.5
                 escalation_needed = True
 
             return TroubleshootingResponse(
+                response=answer or issue_analysis,
                 solutions=solutions,
                 issue_analysis=issue_analysis,
                 confidence_score=confidence_score,

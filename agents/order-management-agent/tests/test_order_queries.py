@@ -46,14 +46,25 @@ def executor_with(pool):
     return executor
 
 
-async def test_order_by_id_matches_case_insensitively():
+async def test_order_by_id_matches_exactly_ignoring_case():
     pool = FakePool(rows=[{"order_id": "ORD-2024-001"}])
-    order = await executor_with(pool).get_order_by_id("ord-2024-001")
+    order = await executor_with(pool).get_order_by_id(" ord-2024-001 ")
 
     assert order == {"order_id": "ORD-2024-001"}
     query, params = pool.calls[0]
-    assert "WHERE order_id ILIKE %(order_id)s" in query
-    assert params == {"order_id": "%ord-2024-001%"}
+    # No substring match: "ORD-2024-01" must not find ORD-2024-010
+    assert "WHERE UPPER(order_id) = UPPER(%(order_id)s)" in query
+    assert "customer_id" not in query
+    assert params == {"order_id": "ord-2024-001"}
+
+
+async def test_order_by_id_can_require_the_owner():
+    pool = FakePool()
+    await executor_with(pool).get_order_by_id("ORD-2024-004", customer_id="cust001")
+
+    query, params = pool.calls[0]
+    assert "AND LOWER(customer_id) = LOWER(%(customer_id)s)" in query
+    assert params == {"order_id": "ORD-2024-004", "customer_id": "cust001"}
 
 
 async def test_order_by_id_returns_none_when_missing():
@@ -65,9 +76,9 @@ async def test_customer_orders_newest_first():
     await executor_with(pool).get_customer_orders("cust001")
 
     query, params = pool.calls[0]
-    assert "WHERE customer_id ILIKE %(customer_id)s" in query
+    assert "WHERE LOWER(customer_id) = LOWER(%(customer_id)s)" in query
     assert query.endswith("ORDER BY order_date DESC")
-    assert params == {"customer_id": "%cust001%"}
+    assert params == {"customer_id": "cust001"}
 
 
 @pytest.mark.parametrize(
@@ -100,9 +111,10 @@ async def test_status_queries_filter_by_customer_and_order(method):
     await getattr(executor_with(pool), method)(customer_id="cust002", order_id="ORD-2024-004")
 
     query, params = pool.calls[0]
-    assert "AND customer_id ILIKE %(customer_id)s AND order_id ILIKE %(order_id)s" in query
+    assert ("AND LOWER(customer_id) = LOWER(%(customer_id)s) AND UPPER(order_id) = UPPER(%(order_id)s)"
+            in query)
     assert query.endswith("ORDER BY order_date DESC")
-    assert params == {"customer_id": "%cust002%", "order_id": "%ORD-2024-004%"}
+    assert params == {"customer_id": "cust002", "order_id": "ORD-2024-004"}
 
 
 async def test_status_summary_has_no_parameters():

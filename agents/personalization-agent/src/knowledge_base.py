@@ -74,7 +74,8 @@ async def search_browsing_history(customer_id: str, limit: int = 10) -> List[Dic
 async def search_customer_behavior_patterns(query: str, limit: int = 5) -> List[Dict[str, Any]]:
     """
     Browsing sessions that match the query, best first. Like the Bedrock
-    search it replaces, it looks through every customer's sessions.
+    search it replaces, it looks through every customer's sessions: each
+    result names its customer, so callers can keep only the one they serve.
     """
     hits = _session_index().search(query, limit)
     if not hits:
@@ -88,6 +89,7 @@ async def search_customer_behavior_patterns(query: str, limit: int = 5) -> List[
             "relevance_score": round(score / best, 3),
             "source": SOURCE,
             "customer_segment": (by_id[doc.id]["category"] or "general").lower(),
+            "customer_id": by_id[doc.id]["customer_id"],
         }
         for doc, score in hits
     ]

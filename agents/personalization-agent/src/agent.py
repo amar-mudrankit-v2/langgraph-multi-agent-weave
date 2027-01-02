@@ -40,6 +40,24 @@ from agent_common.memory import PostgresCheckpointer
 logger = logging.getLogger(__name__)
 
 
+# Fields that say nothing to the model about the customer
+_NOT_SHOWN = {"customer_id", "relevance_score", "source", "preferences_found", "analysis_type"}
+
+
+def describe_record(record: dict) -> str:
+    """Every field of a record, one per line, as the model should see it."""
+    lines = []
+    for key, value in record.items():
+        if key in _NOT_SHOWN or value in (None, "", []):
+            continue
+        label = key.replace("_", " ").capitalize()
+        if isinstance(value, list):
+            lines.append(f"- {label}:" + "".join(f"\n  - {v}" for v in value))
+        else:
+            lines.append(f"- {label}: {value}")
+    return "\n".join(lines)
+
+
 class PersonalizationState(TypedDict):
     """State for the Personalization Agent."""
 
@@ -149,16 +167,7 @@ class PersonalizationAgent:
             try:
                 result = await get_customer_profile(customer_id)
                 if result:
-                    profile_info = []
-                    profile_info.append(f"- Name: {result.get('name', 'N/A')}")
-                    profile_info.append(f"- Age: {result.get('age', 'N/A')}")
-                    profile_info.append(f"- Location: {result.get('location', 'N/A')}")
-                    profile_info.append(
-                        f"- Join Date: {result.get('join_date', 'N/A')}"
-                    )
-                    return f"Customer profile for {customer_id}:\n" + "\n".join(
-                        profile_info
-                    )
+                    return f"Customer profile for {customer_id}:\n" + describe_record(result[0])
                 else:
                     return f"No profile found for customer {customer_id}"
             except Exception as e:
@@ -179,14 +188,7 @@ class PersonalizationAgent:
             try:
                 result = await get_customer_preferences(customer_id)
                 if result:
-                    pref_list = []
-                    for pref in result:
-                        pref_list.append(
-                            f"- {pref.get('category', 'Category')}: {pref.get('preference', 'N/A')}"
-                        )
-                    return f"Customer preferences for {customer_id}:\n" + "\n".join(
-                        pref_list
-                    )
+                    return f"Customer preferences for {customer_id}:\n" + describe_record(result[0])
                 else:
                     return f"No preferences found for customer {customer_id}"
             except Exception as e:
@@ -207,20 +209,7 @@ class PersonalizationAgent:
             try:
                 result = await analyze_customer_demographics(customer_id)
                 if result:
-                    demo_info = []
-                    demo_info.append(f"- Age Group: {result.get('age_group', 'N/A')}")
-                    demo_info.append(
-                        f"- Income Bracket: {result.get('income_bracket', 'N/A')}"
-                    )
-                    demo_info.append(
-                        f"- Geographic Region: {result.get('geographic_region', 'N/A')}"
-                    )
-                    demo_info.append(
-                        f"- Lifestyle Segment: {result.get('lifestyle_segment', 'N/A')}"
-                    )
-                    return f"Demographic analysis for {customer_id}:\n" + "\n".join(
-                        demo_info
-                    )
+                    return f"Demographic analysis for {customer_id}:\n" + describe_record(result[0])
                 else:
                     return f"No demographic data found for customer {customer_id}"
             except Exception as e:
@@ -242,13 +231,9 @@ class PersonalizationAgent:
             try:
                 result = await get_customer_browsing_behavior(customer_id, limit)
                 if result:
-                    browsing_list = []
-                    for item in result:
-                        browsing_list.append(
-                            f"- {item.get('page_category', 'Page')}: {item.get('time_spent', 0)}s on {item.get('visit_date', 'Unknown date')}"
-                        )
-                    return f"Recent browsing behavior for {customer_id}:\n" + "\n".join(
-                        browsing_list
+                    # Each session's full record: what was browsed, when, for how long
+                    return f"Recent browsing behavior for {customer_id}:\n\n" + "\n\n".join(
+                        item["content"] for item in result
                     )
                 else:
                     return f"No browsing data found for customer {customer_id}"
@@ -273,14 +258,9 @@ class PersonalizationAgent:
             try:
                 result = await analyze_browsing_patterns(customer_id, behavior_type)
                 if result:
-                    pattern_list = []
-                    for pattern in result:
-                        pattern_list.append(
-                            f"- {pattern.get('pattern_type', 'Pattern')}: {pattern.get('description', 'N/A')}"
-                        )
                     return (
-                        f"Browsing patterns for {customer_id} ({behavior_type}):\n"
-                        + "\n".join(pattern_list)
+                        f"Browsing patterns for {customer_id} ({behavior_type}):\n\n"
+                        + "\n\n".join(pattern.get("insights", "") for pattern in result)
                     )
                 else:
                     return f"No browsing patterns found for customer {customer_id}"
@@ -479,6 +459,10 @@ class PersonalizationAgent:
             # Extract structured output if available
             structured_output = final_state.get("structured_output")
 
+            # The answer the agent wrote from the customer's data, in full
+            messages = final_state["messages"]
+            answer = getattr(messages[-1], "content", None) if messages else None
+
             if structured_output and hasattr(structured_output, "customer_profile"):
                 # Use structured output
                 customer_profile = structured_output.customer_profile
@@ -487,23 +471,15 @@ class PersonalizationAgent:
                 recommendations = structured_output.recommendations
                 confidence_score = structured_output.confidence_score
             else:
-                # Fallback to parsing the final message
-                messages = final_state["messages"]
-                final_message = messages[-1] if messages else None
-                response_text = (
-                    final_message.content
-                    if final_message
-                    else "No personalization data available"
-                )
-
-                # Create a simple fallback response
+                # Fallback to the final message
                 customer_profile = None
                 browsing_insights = []
-                personalization_summary = response_text[:500]  # Truncate for summary
+                personalization_summary = answer or "No personalization data available"
                 recommendations = []
                 confidence_score = 0.5
 
             return {
+                "response": answer or personalization_summary,
                 "customer_profile": customer_profile,
                 "browsing_insights": browsing_insights,
                 "personalization_summary": personalization_summary,

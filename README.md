@@ -121,6 +121,7 @@ Run the tests (from the repository root, inside the virtual environment):
 (cd agents/order-management-agent && python -m pytest)
 (cd agents/troubleshooting-agent && python -m pytest)
 (cd agents/personalization-agent && python -m pytest)
+(cd agents/supervisor-agent && python -m pytest)
 (cd evals && python -m pytest)
 ```
 

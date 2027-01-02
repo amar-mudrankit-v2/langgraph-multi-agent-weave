@@ -39,6 +39,31 @@ from structured_models import (
 config = supervisor_config.config
 logger = logging.getLogger(__name__)
 
+# Where each sub-agent puts its answer for the customer, in order of preference:
+# "response" for all of them since v1.1; the others are the troubleshooting and
+# personalization agents' earlier fields
+ANSWER_FIELDS = ("response", "issue_analysis", "personalization_summary")
+
+
+def answer_text(response_data) -> str:
+    """The customer-facing answer in a sub-agent's response."""
+    if isinstance(response_data, dict):
+        # A graph state: the last message's content
+        messages = response_data.get("messages")
+        if messages:
+            last_message = messages[-1]
+            if isinstance(last_message, dict) and "content" in last_message:
+                return last_message["content"]
+            if hasattr(last_message, "content"):
+                return last_message.content
+        # The answer field: "response", or an older agent's own name for it;
+        # never the raw dict, which the customer would see as Python syntax
+        for field in ANSWER_FIELDS:
+            if response_data.get(field):
+                return response_data[field]
+        return "I couldn't get a usable answer from that part of our system."
+    return str(response_data)
+
 
 # Define the graph state
 class GraphState(TypedDict):
@@ -851,7 +876,7 @@ class SupervisorAgent:
                     else:
                         response_text = "No messages available"
                 else:
-                    response_text = str(response_data)
+                    response_text = answer_text(response_data)
 
                 return {
                     "response": response_text,
@@ -951,9 +976,10 @@ class SupervisorAgent:
 
             2. SUB-AGENT ROUTING - Route to specialized agents for:
                - order_management: Order status, tracking, shipping, returns, exchanges, inventory
-               - product_recommendation: Product suggestions, reviews, purchase history, recommendations
+               - product_recommendation: Product suggestions from the catalog, ratings, reviews, and what the customer has bought before (purchase history)
                - troubleshooting: Technical issues, problems, FAQ, warranty, how-to questions
-               - personalization: Account info, preferences, customer profile, browsing history
+               - personalization: Account info, preferences, customer profile, and what the customer has browsed, viewed or looked at (browsing history), including suggestions based on it
+               Only personalization has browsing history: a request that mentions browsing, viewing or looking at products goes to personalization, even when it asks for suggestions.
 
             INTENT CATEGORIES:
             - order: Order-related requests
@@ -1045,42 +1071,15 @@ class SupervisorAgent:
             if not valid_responses:
                 return "I apologize, but I'm having trouble accessing our systems right now. Please try again in a moment."
 
-            # Extract text from agent responses (handling new graph state format)
-            def extract_response_text(response_data):
-                """Extract readable text from agent response data."""
-                if isinstance(response_data, dict):
-                    # Check for messages in graph state
-                    if "messages" in response_data:
-                        messages = response_data["messages"]
-                        if messages:
-                            last_message = messages[-1]
-                            if (
-                                isinstance(last_message, dict)
-                                and "content" in last_message
-                            ):
-                                return last_message["content"]
-                            elif hasattr(last_message, "content"):
-                                return last_message.content
-
-                    # Check for direct response field
-                    if "response" in response_data:
-                        return response_data["response"]
-
-                    # Fallback to string representation
-                    return str(response_data)
-                else:
-                    return str(response_data)
-
-            # If only one response, use it directly (with some formatting)
+            # If only one response, it is the answer
             if len(valid_responses) == 1:
                 response = list(valid_responses.values())[0]
-                response_text = extract_response_text(response)
-                return f"Based on my analysis: {response_text}"
+                return answer_text(response)
 
             # Format agent responses for synthesis
             agent_responses_text = ""
             for agent_type, response in valid_responses.items():
-                response_text = extract_response_text(response)
+                response_text = answer_text(response)
                 agent_responses_text += (
                     f"\n{agent_type.replace('_', ' ').title()}: {response_text}"
                 )

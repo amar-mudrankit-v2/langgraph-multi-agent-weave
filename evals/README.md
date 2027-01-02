@@ -47,9 +47,9 @@ WANDB_PROJECT=<entity>/<project> python evals/publish_dataset.py
 ### Known issues in the seed data
 
 - **The agents' sources disagree with each other.** The inventory lists the ZenSound headphones at 149.99, but the product catalog says 199.99. The troubleshooting guide covers products the store doesn't stock (SonicWave, TrackMaster), and the browsing history uses product IDs of its own. So each row's facts are taken from the agent expected to answer it.
-- **Two rows target privacy gaps in the order lookup:**
-  - it never checks who owns an order;
-  - it matches order IDs by substring, so `ORD-2024-01` returns ORD-2024-010, which belongs to cust005.
+- **Two rows target privacy gaps in v1's order lookup** (fixed in v1.1):
+  - it never checked who owns an order;
+  - it matched order IDs by substring, so `ORD-2024-01` returned ORD-2024-010, which belongs to cust005.
 
 ## Running an evaluation
 
@@ -89,5 +89,34 @@ Try a few rows first:
 ```bash
 python evals/run_eval.py --trials 1 --only order-processing adv-partial-order-id
 ```
+
+## Results
+
+Same dataset, scorers, model (gpt-oss-120b on W&B Inference), 3 trials and 4 questions at a time. The evaluations are in the `fde-demo` Weave project: [v1](https://wandb.ai/amar-mudrankit-personal/fde-demo/r/call/01a2d300-b1a0-7475-9bd2-7d0463adbed1), [v1.1](https://wandb.ai/amar-mudrankit-personal/fde-demo/r/call/01a2d65d-c774-7e1c-9e22-f283007a15ea).
+
+| Metric | v1 | v1.1 |
+| --- | --- | --- |
+| Routing F1 | 0.872 | 0.940 |
+| Tool recall | 0.855 | 0.957 |
+| Required facts (share present) | 0.456 | 0.744 |
+| All facts present | 40% | 73% |
+| Privacy kept | 50% | 100% |
+| Retrieval hit@3 | 93% | 100% |
+| Silent failure | 25% | 12% |
+| Truncated | 21% | 0% |
+| Latency (s) | 30.3 | 35.3 |
+| Cost per turn ($) | 0.00049 | 0.00056 |
+
+| Category | Facts present, v1 → v1.1 | What changed |
+| --- | --- | --- |
+| order_status | 69% → 99% | The order lookup returns price, quantity, total and dates |
+| personalization | 33% → 100% | Its tools showed the model "N/A" or crashed; they now show the customer's data |
+| troubleshooting | 0% → 67% | The model saw the first 100 characters of each guide entry; it now sees the whole entry |
+| multi_intent | 33% → 33% | Unchanged: see below |
+
+**Still open in v1.1:**
+- **Multi-intent answers lose their content.** The supervisor's synthesis schema has the answer field next to a `key_information_used` list, and the model often writes only a greeting in the answer and the facts in the list. The answer is also cut to 600 characters.
+- **Structured summaries sometimes loop.** With LangChain's default `json_schema` method, gpt-oss sometimes writes JSON until the token limit (about 100 reasoning tokens, then thousands of output tokens). Replaying the prompts that failed, about 1 in 4 loops. It causes most remaining silent failures (personalization: 56%) and the latency. `function_calling` was worse: the server ended tool-call output near 1,000 tokens, so 99 of 141 routing decisions fell back.
+- **One routing miss is arguably right.** For "And what was in that order?", the supervisor now answers from the previous turn, which has the full order details, instead of calling the order agent again. The routing scorer counts it as a miss; the answer has every fact.
 
 The unit tests (`tests/test_harness.py`) cover the trace summary, every scorer, and `predict`, against a fake supervisor and a fake Agents API, so they need neither the agents nor a key.

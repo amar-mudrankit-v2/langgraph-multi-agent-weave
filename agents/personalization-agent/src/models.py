@@ -38,6 +38,7 @@ class BrowsingInsight(BaseModel):
 
 class PersonalizationResponse(BaseModel):
     """Response model for personalization queries."""
+    response: Optional[str] = Field(None, description="The answer for the customer, in full")
     customer_profile: Optional[CustomerProfile] = Field(None, description="Customer profile information")
     browsing_insights: List[BrowsingInsight] = Field(default_factory=list, description="Browsing behavior insights")
     personalization_summary: Optional[str] = Field(None, description="Summary of customer personalization")
