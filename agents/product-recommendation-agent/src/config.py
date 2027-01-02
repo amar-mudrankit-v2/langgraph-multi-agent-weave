@@ -30,7 +30,7 @@ class ProductRecommendationConfig:
             else None
         )
         self.llm_temperature = float(os.getenv("LLM_TEMPERATURE", "0.1"))
-        self.llm_max_tokens = int(os.getenv("LLM_MAX_TOKENS", "1000"))
+        self.llm_max_tokens = int(os.getenv("LLM_MAX_TOKENS", "4000"))
         self.bedrock_timeout = int(os.getenv("BEDROCK_TIMEOUT", "15"))
 
         # Application Configuration
