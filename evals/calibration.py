@@ -3,8 +3,9 @@ Calibrate the faithfulness judge against human labels.
 
     python evals/calibration.py sample  --evaluation v1=<call id> --evaluation v1.1=<call id>
     (label calibration/sample.jsonl by hand into calibration/labels.jsonl)
-    python evals/calibration.py judge  --judge deepseek      (or claude; --thinking for DeepSeek's)
-    python evals/calibration.py report --judge deepseek
+    python evals/calibration.py judge  --judge deepseek      (or claude; --model for another model
+                                                             of that provider; --thinking for DeepSeek's)
+    python evals/calibration.py report --judge deepseek      (the same --model and --thinking)
     python evals/calibration.py compare                     (every judge run, side by side)
 
 - sample: picks answers from finished evaluations, spread over categories and versions, and
@@ -179,25 +180,33 @@ def write_jsonl(path: Path, rows: list[dict]) -> None:
     path.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows))
 
 
-def judgements_path(judge: str = "deepseek", thinking: bool = judge_module.THINKING,
-                    prompt_version: str = judge_module.PROMPT_VERSION) -> Path:
-    """One file per judge and setting, so each can be compared with the same labels."""
-    thinking = thinking and judge == "deepseek"  # Claude always thinks: no separate setting
-    return CALIBRATION / f"judgements-{judge}-prompt{prompt_version}{'-thinking' if thinking else ''}.jsonl"
-
-
-async def run_judge(items: list[dict], project: str | None, thinking: bool, judge: str = "deepseek",
-                    parallel: int = 6) -> list[dict]:
+def default_model(judge: str) -> str:
     if judge == "claude":
         import claude_judge
 
-        client, model = claude_judge.claude_client(), claude_judge.CLAUDE_MODEL
+        return claude_judge.CLAUDE_MODEL
+    return judge_module.JUDGE_MODEL
+
+
+def judgements_path(model: str, thinking: bool = False, prompt_version: str = judge_module.PROMPT_VERSION) -> Path:
+    """One file per judge model and setting, so each can be compared with the same labels."""
+    name = model.split("/")[-1].lower()  # deepseek-ai/DeepSeek-V4-Pro-0813 -> deepseek-v4-pro-0813
+    return CALIBRATION / f"judgements-{name}-prompt{prompt_version}{'-thinking' if thinking else ''}.jsonl"
+
+
+async def run_judge(items: list[dict], project: str | None, thinking: bool, judge: str = "deepseek",
+                    model: str | None = None, parallel: int = 6) -> list[dict]:
+    model = model or default_model(judge)
+    if judge == "claude":
+        import claude_judge
+
+        client = claude_judge.claude_client()
 
         def ask(item):
             return claude_judge.judge(client, item["question"], item["answer"], item["tool_calls"],
                                       item["previous_turns"], model)
     else:
-        client, model = judge_module.judge_client(project), judge_module.JUDGE_MODEL
+        client = judge_module.judge_client(project)
 
         def ask(item):
             return judge_module.judge(client, item["question"], item["answer"], item["tool_calls"],
@@ -249,9 +258,12 @@ def main() -> None:
                         help="an Evaluation.evaluate call to sample from (sample only; repeat for each version)")
     parser.add_argument("--seed", type=int, default=7)
     parser.add_argument("--judge", choices=JUDGES, default="deepseek", help="which judge (judge, report)")
+    parser.add_argument("--model", help="the judge's model, e.g. claude-opus-5-6 (default: the judge's own)")
     parser.add_argument("--thinking", action="store_true",
                         help="let the DeepSeek judge think before answering (judge, report)")
     args = parser.parse_args()
+    model = args.model or default_model(args.judge)
+    thinking = args.thinking and args.judge == "deepseek"  # Claude always thinks: no separate setting
 
     if args.command == "sample":
         evaluations = dict(e.split("=", 1) for e in args.evaluation)
@@ -261,8 +273,8 @@ def main() -> None:
         print(f"{len(items)} answers -> {SAMPLE}")
     elif args.command == "judge":
         items = read_jsonl(SAMPLE)
-        path = judgements_path(args.judge, args.thinking)
-        judgements = asyncio.run(run_judge(items, args.project, args.thinking, args.judge))
+        path = judgements_path(model, thinking)
+        judgements = asyncio.run(run_judge(items, args.project, thinking, args.judge, model))
         write_jsonl(path, judgements)
         verdicts = [j["faithful"] for j in judgements]
         print(f"{verdicts.count(True)} faithful, {verdicts.count(False)} unfaithful, {verdicts.count(None)} failed "
@@ -270,7 +282,7 @@ def main() -> None:
     elif args.command == "report":
         items = read_jsonl(SAMPLE)
         labels = {r["id"]: r for r in read_jsonl(LABELS)}
-        judgements = {r["id"]: r for r in read_jsonl(judgements_path(args.judge, args.thinking))}
+        judgements = {r["id"]: r for r in read_jsonl(judgements_path(model, thinking))}
         print(json.dumps(report(items, labels, judgements), indent=2, ensure_ascii=False))
     else:
         items = read_jsonl(SAMPLE)

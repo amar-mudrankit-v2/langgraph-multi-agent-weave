@@ -174,10 +174,23 @@ def test_calibration_keeps_which_model_answered_only_when_it_was_a_fallback(monk
                               {"v1/a": fallback})["served_by_another_model"] == {"v1/a": "claude-opus-4-8"}
 
 
-def test_judgement_files_are_named_by_judge_and_setting():
-    assert calibration.judgements_path("deepseek", False, "1").name == "judgements-deepseek-prompt1.jsonl"
-    assert calibration.judgements_path("deepseek", True, "2").name == "judgements-deepseek-prompt2-thinking.jsonl"
-    assert calibration.judgements_path("claude", True, "1").name == "judgements-claude-prompt1.jsonl"
+def test_judgement_files_are_named_by_model_and_setting():
+    path = calibration.judgements_path
+    assert path(judge.JUDGE_MODEL, False, "1").name == "judgements-deepseek-v4-pro-0813-prompt1.jsonl"
+    assert path(judge.JUDGE_MODEL, True, "2").name == "judgements-deepseek-v4-pro-0813-prompt2-thinking.jsonl"
+    # Two Claude models are two judges: each keeps its own verdicts
+    assert path("claude-opus-5-5", False, "1").name == "judgements-claude-opus-5-5-prompt1.jsonl"
+    assert path("claude-opus-5-6", False, "1").name == "judgements-claude-opus-5-6-prompt1.jsonl"
+
+
+def test_calibration_asks_the_model_it_was_given(monkeypatch):
+    seen = []
+    answer = json.dumps({"unsupported_claims": [], "verdict": "faithful"})
+    monkeypatch.setattr(claude_judge, "claude_client", lambda: fake_claude(answer, model="claude-opus-5-6", seen=seen))
+    items = [{"id": "v1/a", "question": "q", "answer": "a", "tool_calls": GUIDE, "previous_turns": []}]
+    [verdict] = asyncio.run(calibration.run_judge(items, None, False, judge="claude", model="claude-opus-5-6"))
+    assert seen[0]["body"]["model"] == "claude-opus-5-6"
+    assert verdict["model"] == "claude-opus-5-6" and "served_by" not in verdict
 
 
 # ---------------------------------------------------------------- calibration

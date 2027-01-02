@@ -92,7 +92,7 @@ python evals/run_eval.py --trials 1 --only order-processing adv-partial-order-id
 
 ## Faithfulness judge
 
-`required_facts` checks that an answer has the facts it should. It can't see an answer that adds facts of its own: a troubleshooting step the guide never gave, a price no tool returned, "no phones under $300" when the catalog lists one. `judge.py` asks a model to compare the answer with the tool results in its trace and list every claim they don't support. `run_eval.py --judge deepseek` (or `claude`) adds it to the scorers.
+`required_facts` checks that an answer has the facts it should. It can't see an answer that adds facts of its own: a troubleshooting step the guide never gave, a price no tool returned, "no phones under $300" when the catalog lists one. `judge.py` asks a model to compare the answer with the tool results in its trace and list every claim they don't support. `run_eval.py --judge deepseek` (or `claude`, with `--judge-model` for another model) adds it to the scorers.
 
 - **Two candidate judges, neither from the agents' family:** DeepSeek-V4-Pro on W&B Inference (`judge.py`), and Claude Opus 5.5 on the Anthropic API (`claude_judge.py`). Both get the same prompt and schema, so they differ only in the model. Calibration picks between them on evidence: agreement with the labels, answers passed that the person failed, and tokens per verdict.
 - **Claude needs its own key:** `ant auth login` or `ANTHROPIC_API_KEY`, ant CLI: https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart. If Claude declines a request, the API reruns it on another model; calibration records which model answered, because that verdict is another judge's.
@@ -105,14 +105,15 @@ A judge's verdicts count only once they agree with a person's. `calibration.py` 
 
 ```bash
 python evals/calibration.py sample --evaluation v1=<call id> --evaluation v1.1=<call id>
-python evals/calibration.py judge --judge deepseek   # --thinking for its other setting; or --judge claude
-python evals/calibration.py report --judge deepseek
+python evals/calibration.py judge  --judge deepseek                          # --thinking for its other setting
+python evals/calibration.py judge  --judge claude --model claude-opus-5-5     # --model: any model of that provider
+python evals/calibration.py report --judge claude --model claude-opus-5-5
 python evals/calibration.py compare
 ```
 
 1. **`sample`** picks 40 answers from finished evaluations, spread over categories and both versions, and reads each one's tool results back from its trace. It writes `calibration/sample.jsonl`.
 2. **A person labels each answer** faithful or unfaithful against the same rubric, without seeing the judge's verdict or the answer's version. The labels go in `calibration/labels.jsonl`.
-3. **`judge`** writes the judge's verdicts to `calibration/judgements-*.jsonl`.
+3. **`judge`** writes the judge's verdicts to `calibration/judgements-<model>-prompt<version>.jsonl`: one file per model, so each model is calibrated as its own judge.
 4. **`report --judge ...`** gives agreement, Cohen's κ (agreement beyond chance) and every disagreement.
 5. **`compare`** puts every judge run on one line: κ, answers it passed that the person failed, failures, and tokens per verdict.
 
